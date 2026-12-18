@@ -1,0 +1,6 @@
+{
+  "name": "PaperSurf",
+  "description": "Navegador Android simples e rápido com bloqueador de anúncios integrado e abas estilo PC.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
