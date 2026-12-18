@@ -7,13 +7,13 @@ enum class SearchEngine(
     val displayName: String,
     val searchUrlTemplate: String,
 ) {
-    DUCKDUCKGO("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q=%s"),
-    GOOGLE("google", "Google", "https://www.google.com/search?q=%s"),
-    BRAVE("brave", "Brave Search", "https://search.brave.com/search?q=%s");
+    GOOGLE("google", "Google", "https://www.google.com/search?q=%s&hl=pt-BR"),
+    DUCKDUCKGO("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q=%s&kl=br-pt"),
+    BRAVE("brave", "Brave", "https://search.brave.com/search?q=%s&lang=pt");
 
     companion object {
         fun fromId(id: String?): SearchEngine =
-            entries.firstOrNull { it.id == id } ?: DUCKDUCKGO
+            entries.firstOrNull { it.id == id } ?: GOOGLE
     }
 }
 
@@ -34,6 +34,7 @@ enum class BrowserSheet {
     TABS,
     BOOKMARKS,
     HISTORY,
+    IMPORT_DATA,
     SETTINGS,
 }
 
@@ -77,7 +78,7 @@ data class BrowserSettings(
     val popupBlockerEnabled: Boolean = true,
     val javaScriptEnabled: Boolean = true,
     val desktopModeDefault: Boolean = false,
-    val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
+    val searchEngine: SearchEngine = SearchEngine.GOOGLE,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val allowedHosts: Set<String> = emptySet(),
     val totalBlockedAllTime: Long = 0L,
@@ -98,6 +99,7 @@ data class BrowserUiState(
     val history: List<HistoryItem> = emptyList(),
     val activeSheet: BrowserSheet = BrowserSheet.NONE,
     val findState: FindInPageState = FindInPageState(),
+    val lastImportSummary: String? = null,
     val navigationRequestId: Long = 0L,
     val pendingUrl: String? = null,
     val pendingAction: BrowserAction? = null,
@@ -123,11 +125,11 @@ sealed interface BrowserAction {
 
 object DefaultShortcuts {
     val list = listOf(
-        QuickShortcut("DuckDuckGo", "https://duckduckgo.com", "DD"),
-        QuickShortcut("Wikipedia", "https://pt.wikipedia.org", "W"),
+        QuickShortcut("Google", "https://www.google.com/?hl=pt-BR", "G"),
+        QuickShortcut("Wikipédia", "https://pt.wikipedia.org", "W"),
         QuickShortcut("YouTube", "https://m.youtube.com", "YT"),
-        QuickShortcut("GitHub", "https://github.com", "GH"),
         QuickShortcut("G1 Notícias", "https://g1.globo.com", "G1"),
-        QuickShortcut("Reddit", "https://www.reddit.com", "R"),
+        QuickShortcut("GitHub", "https://github.com", "GH"),
+        QuickShortcut("DuckDuckGo", "https://duckduckgo.com/?kl=br-pt", "DD"),
     )
 }

@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -38,6 +40,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val resolved = UrlUtils.resolveInput(rawInput, _uiState.value.settings.searchEngine)
         if (resolved.isEmpty()) return
         navigateToUrl(resolved, targetTabId)
+    }
+
+    fun searchOnGoogleInNewTab(rawQuery: String, isPrivate: Boolean = _uiState.value.activeTab.isPrivate) {
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) return
+        val encoded = URLEncoder.encode(trimmed, StandardCharsets.UTF_8.name())
+        val searchUrl = SearchEngine.GOOGLE.searchUrlTemplate.format(encoded)
+        addTab(url = searchUrl, isPrivate = isPrivate, select = true)
     }
 
     fun navigateToUrl(url: String, targetTabId: String = _uiState.value.activeTab.id) {
@@ -354,6 +364,72 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             blockedPersistCounter = 0
             latestSettings?.let { storage.saveSettings(it) }
         }
+    }
+
+    fun importFromContent(rawContent: String, importPlainLinksAsHistory: Boolean = false) {
+        val parsed = BrowserDataImporter.parse(rawContent, importPlainLinksAsHistory)
+        if (parsed.totalCount == 0) {
+            _uiState.update { state ->
+                val msg = "Nenhum favorito ou histórico válido foi encontrado."
+                state.copy(
+                    lastImportSummary = msg,
+                    statusMessage = msg,
+                    statusMessageId = state.statusMessageId + 1L,
+                )
+            }
+            return
+        }
+
+        var addedBookmarks = 0
+        var addedHistory = 0
+        var savedBookmarks: List<BookmarkItem> = emptyList()
+        var savedHistory: List<HistoryItem> = emptyList()
+
+        _uiState.update { state ->
+            val existingBmUrls = state.bookmarks.map { it.url }.toHashSet()
+            val newBookmarks = parsed.bookmarks.filter { existingBmUrls.add(it.url) }
+            addedBookmarks = newBookmarks.size
+            savedBookmarks = newBookmarks + state.bookmarks
+
+            val existingHistUrls = state.history.map { it.url }.toHashSet()
+            val newHistory = parsed.history.filter { existingHistUrls.add(it.url) }
+            addedHistory = newHistory.size
+            savedHistory = (newHistory + state.history).take(250)
+
+            val summary = buildString {
+                append("Importação concluída (${parsed.sourceFormat}): ")
+                val parts = mutableListOf<String>()
+                if (addedBookmarks > 0) parts.add("$addedBookmarks favorito(s)")
+                if (addedHistory > 0) parts.add("$addedHistory item(ns) no histórico")
+                if (parts.isEmpty()) {
+                    append("todos os links já estavam salvos.")
+                } else {
+                    append(parts.joinToString(" e "))
+                    append(" adicionado(s).")
+                }
+            }
+
+            state.copy(
+                bookmarks = savedBookmarks,
+                history = savedHistory,
+                lastImportSummary = summary,
+                statusMessage = summary,
+                statusMessageId = state.statusMessageId + 1L,
+            )
+        }
+
+        if (addedBookmarks > 0) storage.saveBookmarks(savedBookmarks)
+        if (addedHistory > 0) storage.saveHistory(savedHistory)
+    }
+
+    fun buildBookmarksHtmlExport(): String =
+        BrowserDataImporter.exportBookmarksAsNetscapeHtml(_uiState.value.bookmarks)
+
+    fun buildBackupJsonExport(): String =
+        BrowserDataImporter.exportBackupAsJson(_uiState.value.bookmarks, _uiState.value.history)
+
+    fun clearImportSummary() {
+        _uiState.update { it.copy(lastImportSummary = null) }
     }
 
     fun toggleCurrentSiteAllowlist() {

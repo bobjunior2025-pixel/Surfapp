@@ -8,6 +8,9 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -20,6 +23,143 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONTokener
+
+private const val MENU_ID_SEARCH_GOOGLE_NEW_TAB = 900101
+private const val MENU_ID_SEARCH_GOOGLE_CURRENT_TAB = 900102
+
+/**
+ * Custom WebView that injects Portuguese Google Search actions into the native text-selection
+ * floating menu ("Pesquisar em nova aba" & "Pesquisar no Google").
+ */
+@SuppressLint("ViewConstructor")
+class PaperSurfWebView(
+    context: Context,
+    private val onSearchInNewTab: (String) -> Unit,
+    private val onSearchInCurrentTab: (String) -> Unit,
+) : WebView(context) {
+
+    override fun startActionMode(callback: ActionMode.Callback): ActionMode? {
+        return super.startActionMode(wrapCallback(callback))
+    }
+
+    override fun startActionMode(callback: ActionMode.Callback, type: Int): ActionMode? {
+        return if (type == ActionMode.TYPE_FLOATING && callback is ActionMode.Callback2) {
+            super.startActionMode(wrapCallback2(callback), type)
+        } else {
+            super.startActionMode(wrapCallback(callback), type)
+        }
+    }
+
+    private fun addSearchItems(menu: Menu) {
+        if (menu.findItem(MENU_ID_SEARCH_GOOGLE_NEW_TAB) == null) {
+            menu.add(
+                Menu.NONE,
+                MENU_ID_SEARCH_GOOGLE_NEW_TAB,
+                0,
+                "Pesquisar em nova aba",
+            ).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        }
+        if (menu.findItem(MENU_ID_SEARCH_GOOGLE_CURRENT_TAB) == null) {
+            menu.add(
+                Menu.NONE,
+                MENU_ID_SEARCH_GOOGLE_CURRENT_TAB,
+                1,
+                "Pesquisar no Google",
+            ).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        }
+    }
+
+    private fun handleSearchMenuItem(item: MenuItem, mode: ActionMode): Boolean {
+        val searchAction: ((String) -> Unit)? = when (item.itemId) {
+            MENU_ID_SEARCH_GOOGLE_NEW_TAB -> onSearchInNewTab
+            MENU_ID_SEARCH_GOOGLE_CURRENT_TAB -> onSearchInCurrentTab
+            else -> null
+        }
+        if (searchAction == null) return false
+
+        evaluateJavascript("(function(){return window.getSelection().toString();})();") { raw ->
+            val selected = decodeJsString(raw).trim()
+            if (selected.isNotEmpty()) {
+                searchAction(selected)
+            }
+        }
+        mode.finish()
+        return true
+    }
+
+    private fun decodeJsString(raw: String?): String {
+        if (raw.isNullOrBlank() || raw == "null") return ""
+        return try {
+            val parsed = JSONTokener(raw).nextValue()
+            parsed as? String ?: raw.trim('"')
+        } catch (_: Exception) {
+            raw.trim('"')
+        }
+    }
+
+    private fun wrapCallback(original: ActionMode.Callback): ActionMode.Callback =
+        object : ActionMode.Callback {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                val created = original.onCreateActionMode(mode, menu)
+                if (created) addSearchItems(menu)
+                return created
+            }
+
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+                val prepared = original.onPrepareActionMode(mode, menu)
+                addSearchItems(menu)
+                return prepared
+            }
+
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                return if (handleSearchMenuItem(item, mode)) {
+                    true
+                } else {
+                    original.onActionItemClicked(mode, item)
+                }
+            }
+
+            override fun onDestroyActionMode(mode: ActionMode) {
+                original.onDestroyActionMode(mode)
+            }
+        }
+
+    private fun wrapCallback2(original: ActionMode.Callback2): ActionMode.Callback2 =
+        object : ActionMode.Callback2() {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                val created = original.onCreateActionMode(mode, menu)
+                if (created) addSearchItems(menu)
+                return created
+            }
+
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+                val prepared = original.onPrepareActionMode(mode, menu)
+                addSearchItems(menu)
+                return prepared
+            }
+
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                return if (handleSearchMenuItem(item, mode)) {
+                    true
+                } else {
+                    original.onActionItemClicked(mode, item)
+                }
+            }
+
+            override fun onDestroyActionMode(mode: ActionMode) {
+                original.onDestroyActionMode(mode)
+            }
+
+            override fun onGetContentRect(
+                mode: ActionMode,
+                view: View,
+                outRect: android.graphics.Rect,
+            ) {
+                original.onGetContentRect(mode, view, outRect)
+            }
+        }
+}
 
 data class WebViewCallbacks(
     val settingsProvider: () -> BrowserSettings,
@@ -30,6 +170,8 @@ data class WebViewCallbacks(
     val onHistoryChanged: (tabId: String, canGoBack: Boolean, canGoForward: Boolean) -> Unit,
     val onAdBlocked: (tabId: String, blockedHost: String) -> Unit,
     val onOpenNewTab: (url: String, isPrivate: Boolean) -> Unit,
+    val onSearchSelectionInNewTab: (query: String, isPrivate: Boolean) -> Unit,
+    val onSearchSelectionInCurrentTab: (query: String, tabId: String) -> Unit,
     val onDownloadRequested: (fileName: String, url: String) -> Unit,
     val onFindResult: (activeOrdinal: Int, matchCount: Int) -> Unit,
     val onShowCustomView: (view: View, callback: WebChromeClient.CustomViewCallback) -> Unit,
@@ -54,9 +196,13 @@ class WebViewManager(
             webViews[tab.id] = created
             if (tab.url.isNotBlank()) {
                 currentHosts[tab.id] = UrlUtils.extractHost(tab.url)
-                created.loadUrl(tab.url)
+                created.loadUrl(tab.url, portugueseHeaders)
             }
         }
+    }
+
+    fun loadUrl(tabId: String, url: String) {
+        webViews[tabId]?.loadUrl(url, portugueseHeaders)
     }
 
     fun get(tabId: String): WebView? = webViews[tabId]
@@ -93,7 +239,15 @@ class WebViewManager(
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView(tab: BrowserTab): WebView {
         val settingsSnapshot = callbacks.settingsProvider()
-        return WebView(context).apply {
+        return PaperSurfWebView(
+            context = context,
+            onSearchInNewTab = { selected ->
+                callbacks.onSearchSelectionInNewTab(selected, tab.isPrivate)
+            },
+            onSearchInCurrentTab = { selected ->
+                callbacks.onSearchSelectionInCurrentTab(selected, tab.id)
+            },
+        ).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -124,18 +278,14 @@ class WebViewManager(
                 }
             }
 
-            if (tab.isPrivate) {
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
-            } else {
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
-            }
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
 
             setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
                 callbacks.onFindResult(activeMatchOrdinal, numberOfMatches)
             }
 
             setDownloadListener(
-                DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                DownloadListener { url, _, contentDisposition, mimeType, _ ->
                     val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
                     callbacks.onDownloadRequested(fileName, url)
                     try {
@@ -143,7 +293,7 @@ class WebViewManager(
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(intent)
                     } catch (_: Exception) {
-                        // Handled gracefully via snackbar notification
+                        // Tratado com aviso na barra inferior
                     }
                 }
             )
@@ -187,7 +337,7 @@ class WebViewManager(
                             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             context.startActivity(intent)
                         } catch (_: Exception) {
-                            // Ignore unhandled external intents
+                            // Ignora intents externos não suportados
                         }
                         return true
                     }
@@ -295,7 +445,6 @@ class WebViewManager(
                         return true
                     }
 
-                    // Fallback: intercept URL in a temporary transport WebView
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                     val tempWebView = WebView(context)
                     tempWebView.webViewClient = object : WebViewClient() {
@@ -348,6 +497,7 @@ class WebViewManager(
     }
 
     companion object {
+        private val portugueseHeaders = mapOf("Accept-Language" to "pt-BR,pt;q=0.9")
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"

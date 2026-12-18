@@ -208,7 +208,7 @@ fun NewTabHomePage(
                         decorationBox = { inner ->
                             if (query.isEmpty()) {
                                 Text(
-                                    text = "Buscar no ${searchEngine.displayName} ou digitar URL",
+                                    text = "Pesquisar no ${searchEngine.displayName} ou digitar endereço",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -227,7 +227,7 @@ fun NewTabHomePage(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ArrowForward,
-                            contentDescription = "Ir",
+                            contentDescription = "Pesquisar",
                             tint = if (query.isNotBlank()) accentColor
                             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.size(20.dp),

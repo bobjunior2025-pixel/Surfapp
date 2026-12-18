@@ -19,12 +19,13 @@ import com.example.ui.theme.PaperSurfTheme
 class MainActivity : ComponentActivity() {
 
     private val viewModel: BrowserViewModel by viewModels()
-    private var incomingUrl by mutableStateOf<String?>(null)
+    private var incomingUrl by mutableStateOf<Pair<Long, String>?>(null)
+    private var incomingSearchQuery by mutableStateOf<Pair<Long, String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        incomingUrl = extractUrlFromIntent(intent)
+        handleIncomingIntent(intent)
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
                 PaperSurfApp(
                     viewModel = viewModel,
                     initialExternalUrl = incomingUrl,
+                    externalSearchRequest = incomingSearchQuery,
                 )
             }
         }
@@ -46,16 +48,30 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        incomingUrl = extractUrlFromIntent(intent)
+        handleIncomingIntent(intent)
     }
 
-    private fun extractUrlFromIntent(intent: Intent?): String? {
-        if (intent?.action == Intent.ACTION_VIEW) {
-            return intent.dataString?.takeIf {
-                it.startsWith("http://", ignoreCase = true) ||
-                    it.startsWith("https://", ignoreCase = true)
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val timestamp = System.nanoTime()
+        when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                val url = intent.dataString?.takeIf {
+                    it.startsWith("http://", ignoreCase = true) ||
+                        it.startsWith("https://", ignoreCase = true)
+                }
+                if (url != null) {
+                    incomingUrl = timestamp to url
+                }
+            }
+            Intent.ACTION_PROCESS_TEXT -> {
+                val selectedText = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
+                    ?.toString()
+                    ?.trim()
+                if (!selectedText.isNullOrEmpty()) {
+                    incomingSearchQuery = timestamp to selectedText
+                }
             }
         }
-        return null
     }
 }

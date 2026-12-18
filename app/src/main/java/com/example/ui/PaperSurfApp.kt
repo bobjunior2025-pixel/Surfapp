@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,6 +47,7 @@ import com.example.R
 import com.example.browser.BrowserAction
 import com.example.browser.BrowserSheet
 import com.example.browser.BrowserViewModel
+import com.example.browser.SearchEngine
 import com.example.browser.UrlUtils
 import com.example.browser.WebViewCallbacks
 import com.example.browser.WebViewManager
@@ -56,16 +58,22 @@ import com.example.ui.components.CompactBottomNavBar
 import com.example.ui.components.DesktopTabStrip
 import com.example.ui.components.FindInPageBar
 import com.example.ui.components.HistorySheet
+import com.example.ui.components.ImportExportSheet
 import com.example.ui.components.NewTabHomePage
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.TabsOverviewSheet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun PaperSurfApp(
     viewModel: BrowserViewModel,
-    initialExternalUrl: String? = null,
+    initialExternalUrl: Pair<Long, String>? = null,
+    externalSearchRequest: Pair<Long, String>? = null,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val activeTab = state.activeTab
     val snackbarHostState = remember { SnackbarHostState() }
@@ -74,6 +82,9 @@ fun PaperSurfApp(
     val removedBookmarkMsg = stringResource(R.string.bookmark_removed)
     val historyClearedMsg = stringResource(R.string.history_cleared)
     val linkCopiedMsg = stringResource(R.string.link_copied)
+    val importReadErrorMsg = stringResource(R.string.import_read_error)
+    val exportDoneMsg = stringResource(R.string.export_done)
+    val exportErrorMsg = stringResource(R.string.export_error)
 
     var customView by remember { mutableStateOf<View?>(null) }
     var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
@@ -84,6 +95,67 @@ fun PaperSurfApp(
     ) { uris ->
         pendingFileCallback?.onReceiveValue(uris.toTypedArray())
         pendingFileCallback = null
+    }
+
+    val importFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val content = withContext(Dispatchers.IO) {
+                try {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (content.isNullOrBlank()) {
+                viewModel.showMessage(importReadErrorMsg)
+            } else {
+                viewModel.importFromContent(content)
+            }
+        }
+    }
+
+    val exportHtmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/html")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val html = viewModel.buildBookmarksHtmlExport()
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        stream.write(html.toByteArray(Charsets.UTF_8))
+                    }
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            viewModel.showMessage(if (ok) exportDoneMsg else exportErrorMsg)
+        }
+    }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val json = viewModel.buildBackupJsonExport()
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        stream.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            viewModel.showMessage(if (ok) exportDoneMsg else exportErrorMsg)
+        }
     }
 
     val webViewManager = remember(context) {
@@ -111,6 +183,13 @@ fun PaperSurfApp(
                 },
                 onOpenNewTab = { url, isPrivate ->
                     viewModel.addTab(url = url, isPrivate = isPrivate, select = true)
+                },
+                onSearchSelectionInNewTab = { query, isPrivate ->
+                    viewModel.searchOnGoogleInNewTab(query, isPrivate)
+                },
+                onSearchSelectionInCurrentTab = { query, tabId ->
+                    val searchUrl = UrlUtils.resolveInput(query, SearchEngine.GOOGLE)
+                    viewModel.navigateToUrl(searchUrl, targetTabId = tabId)
                 },
                 onDownloadRequested = { fileName, _ ->
                     viewModel.showMessage(context.getString(R.string.download_started, fileName))
@@ -148,23 +227,32 @@ fun PaperSurfApp(
         }
     }
 
-    // Handle external URL launched via VIEW intent
+    // Abre URLs externas recebidas pelo Android
     LaunchedEffect(initialExternalUrl) {
-        if (!initialExternalUrl.isNullOrBlank()) {
-            viewModel.addTab(url = initialExternalUrl, select = true)
+        val url = initialExternalUrl?.second
+        if (!url.isNullOrBlank()) {
+            viewModel.addTab(url = url, select = true)
         }
     }
 
-    // Load pending URL into the active tab's WebView
+    // Abre pesquisa no Google em nova aba quando texto é selecionado em outros apps
+    LaunchedEffect(externalSearchRequest) {
+        val query = externalSearchRequest?.second
+        if (!query.isNullOrBlank()) {
+            viewModel.searchOnGoogleInNewTab(query)
+        }
+    }
+
+    // Carrega URL pendente no WebView da aba ativa
     LaunchedEffect(state.navigationRequestId, state.pendingUrl) {
         val url = state.pendingUrl ?: return@LaunchedEffect
         val tab = state.activeTab
-        val wv = webViewManager.getOrCreate(tab)
-        wv.loadUrl(url)
+        webViewManager.getOrCreate(tab)
+        webViewManager.loadUrl(tab.id, url)
         viewModel.consumePendingUrl()
     }
 
-    // Execute imperative browser actions on active WebView
+    // Executa ações imperativas no WebView ativo
     LaunchedEffect(state.pendingActionId, state.pendingAction) {
         val action = state.pendingAction ?: return@LaunchedEffect
         val wv = webViewManager.get(state.activeTab.id)
@@ -194,7 +282,6 @@ fun PaperSurfApp(
         viewModel.consumePendingAction()
     }
 
-    // Snackbar feedback
     LaunchedEffect(state.statusMessageId, state.statusMessage) {
         val message = state.statusMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
@@ -311,6 +398,10 @@ fun PaperSurfApp(
                         onNewPrivateTab = { viewModel.addTab(isPrivate = true) },
                         onOpenBookmarks = { viewModel.openSheet(BrowserSheet.BOOKMARKS) },
                         onOpenHistory = { viewModel.openSheet(BrowserSheet.HISTORY) },
+                        onOpenImportExport = {
+                            viewModel.clearImportSummary()
+                            viewModel.openSheet(BrowserSheet.IMPORT_DATA)
+                        },
                         onOpenFindInPage = { viewModel.openFindInPage() },
                         onToggleDesktopMode = { viewModel.toggleDesktopModeForActiveTab() },
                         onShare = {
@@ -328,7 +419,7 @@ fun PaperSurfApp(
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
                                     as? ClipboardManager
                                 clipboard?.setPrimaryClip(
-                                    ClipData.newPlainText("URL", activeTab.url)
+                                    ClipData.newPlainText("Link", activeTab.url)
                                 )
                                 viewModel.showMessage(linkCopiedMsg)
                             }
@@ -456,6 +547,27 @@ fun PaperSurfApp(
             onClearHistory = { viewModel.clearHistory(historyClearedMsg) },
         )
 
+        BrowserSheet.IMPORT_DATA -> ImportExportSheet(
+            lastImportSummary = state.lastImportSummary,
+            hasBookmarks = state.bookmarks.isNotEmpty(),
+            hasHistory = state.history.isNotEmpty(),
+            onDismiss = { viewModel.closeSheet() },
+            onPickFile = {
+                importFileLauncher.launch(
+                    arrayOf("text/html", "application/json", "text/csv", "text/plain", "*/*")
+                )
+            },
+            onImportPastedText = { content, asHistory ->
+                viewModel.importFromContent(content, asHistory)
+            },
+            onExportBookmarksHtml = {
+                exportHtmlLauncher.launch("favoritos_papersurf.html")
+            },
+            onExportBackupJson = {
+                exportJsonLauncher.launch("backup_papersurf.json")
+            },
+        )
+
         BrowserSheet.SETTINGS -> SettingsSheet(
             settings = state.settings,
             onDismiss = { viewModel.closeSheet() },
@@ -464,6 +576,10 @@ fun PaperSurfApp(
             onToggleDesktopDefault = { viewModel.toggleDesktopModeDefault(it) },
             onToggleJavaScript = { viewModel.toggleJavaScript(it) },
             onToggleAdBlock = { viewModel.toggleAdBlockGlobal(it) },
+            onOpenImportExport = {
+                viewModel.clearImportSummary()
+                viewModel.openSheet(BrowserSheet.IMPORT_DATA)
+            },
             onClearHistory = { viewModel.clearHistory(historyClearedMsg) },
         )
 

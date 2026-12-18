@@ -4,7 +4,7 @@
     <string name="private_tab">Aba privada</string>
     <string name="close_tab">Fechar aba</string>
     <string name="all_tabs">Todas as abas</string>
-    <string name="search_or_url">Pesquisar ou digitar endereço</string>
+    <string name="search_or_url">Pesquisar no Google ou digitar endereço</string>
     <string name="home_tagline">Navegação leve, rápida e sem anúncios.</string>
     <string name="back">Voltar</string>
     <string name="forward">Avançar</string>
@@ -19,15 +19,15 @@
     <string name="find_in_page">Buscar na página</string>
     <string name="desktop_site">Versão para PC</string>
     <string name="settings">Configurações</string>
-    <string name="adblock_shield">Escudo AdBlock</string>
+    <string name="adblock_shield">Escudo bloqueador</string>
     <string name="adblock_active">Proteção ativa</string>
     <string name="adblock_paused">Proteção pausada</string>
     <string name="adblock_site_allowed">Permitido neste site</string>
     <string name="ads_blocked_page">Bloqueados nesta página</string>
     <string name="ads_blocked_total">Total bloqueado</string>
     <string name="global_protection">Bloqueador global de anúncios</string>
-    <string name="cosmetic_filter">Ocultar espaços vazios (CSS)</string>
-    <string name="popup_blocker">Bloquear pop-ups</string>
+    <string name="cosmetic_filter">Ocultar espaços vazios de anúncios</string>
+    <string name="popup_blocker">Bloquear janelas pop-up</string>
     <string name="clear_history">Limpar histórico</string>
     <string name="search_engine">Mecanismo de busca</string>
     <string name="appearance">Aparência</string>
@@ -40,7 +40,6 @@
     <string name="no_blocked_domains">Nenhum anúncio ou rastreador bloqueado nesta página.</string>
     <string name="recently_blocked">Bloqueados nesta aba</string>
     <string name="close_all_tabs">Fechar todas</string>
-    <string name="close_other_tabs">Fechar outras abas</string>
     <string name="duplicate_tab">Duplicar aba</string>
     <string name="download_started">Download iniciado: %1$s</string>
     <string name="bookmark_added">Adicionado aos favoritos</string>
@@ -58,4 +57,21 @@
     <string name="allow_site">Permitir anúncios neste site</string>
     <string name="block_site">Bloquear anúncios neste site</string>
     <string name="version_label">PaperSurf v1.0</string>
+    <string name="search_with_papersurf">Pesquisar no PaperSurf</string>
+    <string name="search_google_new_tab">Pesquisar em nova aba</string>
+    <string name="import_export_data">Importar e exportar</string>
+    <string name="import_from_browsers">Importar de outros navegadores</string>
+    <string name="import_description">Traga favoritos e histórico exportados do Chrome, Edge, Firefox, Brave, Opera ou Safari nos formatos HTML, JSON, CSV ou colando links diretamente.</string>
+    <string name="choose_import_file">Selecionar arquivo</string>
+    <string name="paste_links_label">Ou cole links ou HTML de favoritos aqui</string>
+    <string name="paste_links_hint">https://exemplo.com.br…</string>
+    <string name="import_as_history">Salvar links colados no histórico</string>
+    <string name="import_now">Importar agora</string>
+    <string name="export_section">Exportar backup do PaperSurf</string>
+    <string name="export_bookmarks_html">Exportar favoritos (HTML)</string>
+    <string name="export_backup_json">Exportar backup completo (JSON)</string>
+    <string name="export_done">Arquivo exportado com sucesso.</string>
+    <string name="export_error">Não foi possível salvar o arquivo.</string>
+    <string name="import_read_error">Não foi possível ler o arquivo selecionado.</string>
+    <string name="supported_formats_hint">Suporta arquivos .html, .json, .csv e .txt (senhas em texto puro não são importadas por segurança).</string>
 </resources>

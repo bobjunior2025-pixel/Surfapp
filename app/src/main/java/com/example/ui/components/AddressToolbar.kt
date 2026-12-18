@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -93,6 +94,7 @@ fun AddressToolbar(
     onNewPrivateTab: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenImportExport: () -> Unit,
     onOpenFindInPage: () -> Unit,
     onToggleDesktopMode: () -> Unit,
     onShare: () -> Unit,
@@ -423,6 +425,16 @@ fun AddressToolbar(
                             onClick = {
                                 menuExpanded = false
                                 onOpenHistory()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.import_export_data)) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.UploadFile, contentDescription = null)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenImportExport()
                             },
                         )
                         if (!activeTab.isHomePage) {
