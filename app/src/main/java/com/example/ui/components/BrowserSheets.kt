@@ -29,16 +29,21 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -79,9 +84,15 @@ import com.example.browser.BrowserSettings
 import com.example.browser.BrowserTab
 import com.example.browser.HistoryItem
 import com.example.browser.SearchEngine
+import com.example.browser.SessionCategory
 import com.example.browser.ThemeMode
 import com.example.browser.UrlUtils
 import com.example.ui.theme.PrivateAccent
+import com.example.ui.theme.SessionLeisurePurple
+import com.example.ui.theme.SessionOrange
+import com.example.ui.theme.SessionStudyGreen
+import com.example.ui.theme.SessionTeal
+import com.example.ui.theme.SessionWorkBlue
 import com.example.ui.theme.ShieldWarning
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -632,11 +643,122 @@ fun HistorySheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+fun LinkOptionsSheet(
+    url: String,
+    title: String,
+    onDismiss: () -> Unit,
+    onOpenInNewTab: () -> Unit,
+    onOpenInBackgroundTab: () -> Unit,
+    onOpenInPrivateTab: () -> Unit,
+    onCopyLink: () -> Unit,
+    onShareLink: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 26.dp),
+        ) {
+            Text(
+                text = title.ifBlank { UrlUtils.formatAddressLabel(url) },
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = url,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            LinkOptionRow(
+                icon = Icons.Rounded.OpenInNew,
+                label = "Abrir em nova aba",
+                highlight = true,
+                onClick = onOpenInNewTab,
+                testTag = "link_open_new_tab",
+            )
+            LinkOptionRow(
+                icon = Icons.Rounded.Tab,
+                label = "Abrir em segundo plano",
+                onClick = onOpenInBackgroundTab,
+                testTag = "link_open_background_tab",
+            )
+            LinkOptionRow(
+                icon = Icons.Rounded.VisibilityOff,
+                label = "Abrir em aba privada",
+                onClick = onOpenInPrivateTab,
+                testTag = "link_open_private_tab",
+            )
+            LinkOptionRow(
+                icon = Icons.Rounded.ContentCopy,
+                label = "Copiar endereço do link",
+                onClick = onCopyLink,
+                testTag = "link_copy_url",
+            )
+            LinkOptionRow(
+                icon = Icons.Rounded.Share,
+                label = "Compartilhar link",
+                onClick = onShareLink,
+                testTag = "link_share_url",
+            )
+        }
+    }
+}
+
+@Composable
+private fun LinkOptionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    testTag: String,
+    highlight: Boolean = false,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(21.dp),
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun ImportExportSheet(
     lastImportSummary: String?,
+    clipboardPreview: String?,
     hasBookmarks: Boolean,
     hasHistory: Boolean,
     onDismiss: () -> Unit,
+    onOpenUrlInNewTab: (String) -> Unit,
+    onImportClipboard: () -> Unit,
     onPickFile: () -> Unit,
     onImportPastedText: (content: String, asHistory: Boolean) -> Unit,
     onExportBookmarksHtml: () -> Unit,
@@ -657,17 +779,123 @@ fun ImportExportSheet(
                 .padding(bottom = 28.dp),
         ) {
             Text(
-                text = stringResource(R.string.import_from_browsers),
+                text = "Contas Google e Importação",
                 style = MaterialTheme.typography.headlineSmall,
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = stringResource(R.string.import_description),
+                text = "Conecte sua Conta Google diretamente no PaperSurf ou traga favoritos e histórico de outros navegadores (Chrome, Edge, Firefox, Brave, Opera ou Safari).",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Google Account & Sync Section
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.AccountCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Conta Google",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "Mantém sua sessão ativa entre abas e reinicializações.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = { onOpenUrlInNewTab("https://accounts.google.com/ServiceLogin?hl=pt-BR") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("google_sign_in_browser_button"),
+                    ) {
+                        Text("Entrar na Conta Google")
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { onOpenUrlInNewTab("https://myactivity.google.com/?hl=pt-BR") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text("Atividade", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { onOpenUrlInNewTab("https://takeout.google.com/?hl=pt-BR") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text("Google Takeout", maxLines = 1)
+                        }
+                    }
+                }
+            }
+
+            // Clipboard auto-detection banner
+            if (!clipboardPreview.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPaste,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Links copiados detectados",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = clipboardPreview,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        TextButton(onClick = onImportClipboard) {
+                            Text("Importar")
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             Button(
                 onClick = onPickFile,
@@ -682,12 +910,12 @@ fun ImportExportSheet(
                     modifier = Modifier.size(19.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.choose_import_file))
+                Text("Selecionar arquivo (.zip, .html, .json, .csv)")
             }
 
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = stringResource(R.string.supported_formats_hint),
+                text = "Dica: você também pode compartilhar um arquivo exportado do Chrome, Firefox ou Google Takeout direto para o PaperSurf. Por segurança do Android, apps não leem automaticamente senhas ou dados privados de outros navegadores.",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -813,11 +1041,118 @@ fun ImportExportSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+fun NewSessionSheet(
+    onDismiss: () -> Unit,
+    onCreateSession: (name: String, category: SessionCategory, colorHex: Long) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    val colorOptions = listOf(
+        0xFF7AF527L to SessionStudyGreen,
+        0xFF2CA8FFL to SessionWorkBlue,
+        0xFF9E6BFFL to SessionLeisurePurple,
+        0xFFFF8A2AL to SessionOrange,
+        0xFF20D6B8L to SessionTeal,
+    )
+    var selectedColor by remember { mutableStateOf(0xFF7AF527L) }
+    var selectedCategory by remember { mutableStateOf(SessionCategory.CUSTOM) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.new_session),
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                placeholder = { Text(stringResource(R.string.session_name_hint)) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("new_session_name_input"),
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Tipo",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val categories = listOf(
+                    SessionCategory.STUDY to "Estudo",
+                    SessionCategory.WORK to "Trabalho",
+                    SessionCategory.LEISURE to "Lazer",
+                    SessionCategory.CUSTOM to "Outra",
+                )
+                categories.forEach { (cat, label) ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { selectedCategory = cat },
+                        label = { Text(label, maxLines = 1) },
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Cor",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                colorOptions.forEach { (hex, color) ->
+                    val chosen = selectedColor == hex
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = color,
+                        border = if (chosen) BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface) else null,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { selectedColor = hex },
+                    ) {}
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+            Button(
+                onClick = { onCreateSession(name, selectedCategory, selectedColor) },
+                enabled = name.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("confirm_create_session_button"),
+            ) {
+                Text(stringResource(R.string.create_session))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun SettingsSheet(
     settings: BrowserSettings,
     onDismiss: () -> Unit,
     onSelectSearchEngine: (SearchEngine) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
+    onToggleShowBookmarksBar: (Boolean) -> Unit,
     onToggleDesktopDefault: (Boolean) -> Unit,
     onToggleJavaScript: (Boolean) -> Unit,
     onToggleAdBlock: (Boolean) -> Unit,
@@ -918,6 +1253,12 @@ fun SettingsSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(modifier = Modifier.height(6.dp))
 
+            SwitchRow(
+                title = stringResource(R.string.bookmarks_bar),
+                checked = settings.showBookmarksBar,
+                onCheckedChange = onToggleShowBookmarksBar,
+                testTag = "settings_bookmarks_bar_switch",
+            )
             SwitchRow(
                 title = stringResource(R.string.global_protection),
                 checked = settings.adBlockEnabled,

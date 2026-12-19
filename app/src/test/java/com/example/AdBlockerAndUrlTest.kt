@@ -81,4 +81,26 @@ class AdBlockerAndUrlTest {
         assertTrue(exportedHtml.contains("https://www.google.com"))
         assertTrue(exportedHtml.contains("GitHub"))
     }
+
+    @Test
+    fun `imports bookmarks from google takeout zip archive`() {
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("Takeout/Chrome/Bookmarks.html"))
+            val html = """
+                <!DOCTYPE NETSCAPE-Bookmark-file-1>
+                <DL><p>
+                    <DT><A HREF="https://pt.wikipedia.org">Wikipédia</A>
+                    <DT><A HREF="https://github.com">GitHub</A>
+                </DL><p>
+            """.trimIndent()
+            zos.write(html.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+        }
+
+        val imported = BrowserDataImporter.parseZipBytes(baos.toByteArray())
+        assertEquals(2, imported.bookmarks.size)
+        assertEquals("https://pt.wikipedia.org", imported.bookmarks[0].url)
+        assertEquals("GitHub", imported.bookmarks[1].title)
+    }
 }

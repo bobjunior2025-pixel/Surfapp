@@ -2,9 +2,12 @@ package com.example.browser
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipInputStream
 
 data class ImportedBrowserData(
     val bookmarks: List<BookmarkItem> = emptyList(),
@@ -28,6 +31,69 @@ object BrowserDataImporter {
 
     private val stripTagsRegex = Regex("<[^>]+>")
     private val plainUrlRegex = Regex("https?://[^\\s<>\"']+")
+
+    /**
+     * Parses a Google Takeout / Chrome / Firefox exported ZIP archive, extracting any
+     * HTML/JSON/CSV bookmark and history files automatically.
+     */
+    fun parseZipBytes(zipBytes: ByteArray): ImportedBrowserData {
+        val bookmarks = linkedMapOf<String, BookmarkItem>()
+        val history = linkedMapOf<String, HistoryItem>()
+        var matchedFiles = 0
+
+        try {
+            ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    val lowerName = entry.name.lowercase()
+                    val isSupported = !entry.isDirectory && (
+                        lowerName.endsWith(".html") ||
+                            lowerName.endsWith(".htm") ||
+                            lowerName.endsWith(".json") ||
+                            lowerName.endsWith(".csv")
+                        ) && (
+                        lowerName.contains("bookmark") ||
+                            lowerName.contains("favorit") ||
+                            lowerName.contains("history") ||
+                            lowerName.contains("historic") ||
+                            lowerName.contains("chrome") ||
+                            lowerName.endsWith(".html")
+                        )
+
+                    if (isSupported) {
+                        val buffer = ByteArrayOutputStream()
+                        val chunk = ByteArray(8192)
+                        var read = zis.read(chunk)
+                        var totalRead = 0
+                        val maxEntryBytes = 8 * 1024 * 1024 // 8 MB safety limit per entry
+                        while (read > 0 && totalRead < maxEntryBytes) {
+                            buffer.write(chunk, 0, read)
+                            totalRead += read
+                            read = zis.read(chunk)
+                        }
+                        val text = buffer.toString("UTF-8")
+                        val isHistoryFile = lowerName.contains("history") || lowerName.contains("historic")
+                        val parsed = parse(text, importPlainLinksAsHistory = isHistoryFile)
+                        if (parsed.totalCount > 0) {
+                            matchedFiles++
+                            parsed.bookmarks.forEach { bookmarks.putIfAbsent(it.url, it) }
+                            parsed.history.forEach { history.putIfAbsent(it.url, it) }
+                        }
+                    }
+                    zis.closeEntry()
+                    entry = zis.nextEntry
+                }
+            }
+        } catch (_: Exception) {
+            return ImportedBrowserData()
+        }
+
+        return ImportedBrowserData(
+            bookmarks = bookmarks.values.toList(),
+            history = history.values.toList(),
+            sourceFormat = if (matchedFiles > 0) "Google Takeout / ZIP ($matchedFiles arq.)" else "ZIP",
+        )
+    }
 
     fun parse(rawContent: String, importPlainLinksAsHistory: Boolean = false): ImportedBrowserData {
         val trimmed = rawContent.trim()

@@ -18,13 +18,25 @@ enum class SearchEngine(
 }
 
 enum class ThemeMode(val id: String) {
-    SYSTEM("system"),
+    DARK("dark"),
     LIGHT("light"),
-    DARK("dark");
+    SYSTEM("system");
 
     companion object {
         fun fromId(id: String?): ThemeMode =
-            entries.firstOrNull { it.id == id } ?: SYSTEM
+            entries.firstOrNull { it.id == id } ?: DARK
+    }
+}
+
+enum class SessionCategory(val id: String) {
+    STUDY("study"),
+    WORK("work"),
+    LEISURE("leisure"),
+    CUSTOM("custom");
+
+    companion object {
+        fun fromId(id: String?): SessionCategory =
+            entries.firstOrNull { it.id == id } ?: CUSTOM
     }
 }
 
@@ -36,10 +48,36 @@ enum class BrowserSheet {
     HISTORY,
     IMPORT_DATA,
     SETTINGS,
+    NEW_SESSION,
 }
+
+enum class AppScreenMode {
+    BROWSER,
+    SESSIONS,
+}
+
+enum class CommandFilter {
+    ALL,
+    TABS,
+    BOOKMARKS,
+    HISTORY,
+}
+
+enum class ActiveSplitPane {
+    LEFT,
+    RIGHT,
+}
+
+data class BrowserSession(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val category: SessionCategory = SessionCategory.CUSTOM,
+    val colorHex: Long = 0xFF7AF527L,
+)
 
 data class BrowserTab(
     val id: String = UUID.randomUUID().toString(),
+    val sessionId: String = DEFAULT_SESSION_WORK_ID,
     val url: String = "",
     val title: String = "",
     val isLoading: Boolean = false,
@@ -70,6 +108,15 @@ data class QuickShortcut(
     val label: String,
     val url: String,
     val shortCode: String,
+    val badgeColorHex: Long = 0xFF2EDB4AL,
+)
+
+data class SplitScreenState(
+    val isEnabled: Boolean = false,
+    val leftTabId: String? = null,
+    val rightTabId: String? = null,
+    val focusedPane: ActiveSplitPane = ActiveSplitPane.LEFT,
+    val splitRatio: Float = 0.5f,
 )
 
 data class BrowserSettings(
@@ -78,8 +125,9 @@ data class BrowserSettings(
     val popupBlockerEnabled: Boolean = true,
     val javaScriptEnabled: Boolean = true,
     val desktopModeDefault: Boolean = false,
+    val showBookmarksBar: Boolean = true,
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.DARK,
     val allowedHosts: Set<String> = emptySet(),
     val totalBlockedAllTime: Long = 0L,
 )
@@ -92,8 +140,15 @@ data class FindInPageState(
 )
 
 data class BrowserUiState(
-    val tabs: List<BrowserTab> = listOf(BrowserTab()),
+    val sessions: List<BrowserSession> = DefaultSessions.list,
+    val activeSessionId: String = DEFAULT_SESSION_WORK_ID,
+    val tabs: List<BrowserTab> = DefaultSessions.seedTabs(),
     val activeTabId: String = "",
+    val appScreenMode: AppScreenMode = AppScreenMode.BROWSER,
+    val splitState: SplitScreenState = SplitScreenState(),
+    val isCommandSearchOpen: Boolean = false,
+    val commandQuery: String = "",
+    val commandFilter: CommandFilter = CommandFilter.ALL,
     val settings: BrowserSettings = BrowserSettings(),
     val bookmarks: List<BookmarkItem> = emptyList(),
     val history: List<HistoryItem> = emptyList(),
@@ -102,13 +157,39 @@ data class BrowserUiState(
     val lastImportSummary: String? = null,
     val navigationRequestId: Long = 0L,
     val pendingUrl: String? = null,
+    val pendingTargetTabId: String? = null,
     val pendingAction: BrowserAction? = null,
     val pendingActionId: Long = 0L,
     val statusMessage: String? = null,
     val statusMessageId: Long = 0L,
 ) {
+    val activeSession: BrowserSession
+        get() = sessions.firstOrNull { it.id == activeSessionId } ?: sessions.first()
+
+    val sessionTabs: List<BrowserTab>
+        get() = tabs.filter { it.sessionId == activeSessionId }.ifEmpty {
+            listOf(tabs.firstOrNull() ?: BrowserTab(sessionId = activeSessionId))
+        }
+
     val activeTab: BrowserTab
-        get() = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
+        get() = tabs.firstOrNull { it.id == activeTabId } ?: sessionTabs.first()
+
+    val leftSplitTab: BrowserTab
+        get() = splitState.leftTabId?.let { id -> tabs.firstOrNull { it.id == id } } ?: activeTab
+
+    val rightSplitTab: BrowserTab?
+        get() = splitState.rightTabId?.let { id -> tabs.firstOrNull { it.id == id } }
+
+    val focusedTab: BrowserTab
+        get() = if (splitState.isEnabled) {
+            if (splitState.focusedPane == ActiveSplitPane.RIGHT && rightSplitTab != null) {
+                rightSplitTab!!
+            } else {
+                leftSplitTab
+            }
+        } else {
+            activeTab
+        }
 }
 
 sealed interface BrowserAction {
@@ -123,13 +204,85 @@ sealed interface BrowserAction {
     data class SetJavaScript(val enabled: Boolean) : BrowserAction
 }
 
+const val DEFAULT_SESSION_STUDY_ID = "session_estudo"
+const val DEFAULT_SESSION_WORK_ID = "session_trabalho"
+const val DEFAULT_SESSION_LEISURE_ID = "session_lazer"
+
+object DefaultSessions {
+    val list = listOf(
+        BrowserSession(
+            id = DEFAULT_SESSION_STUDY_ID,
+            name = "Estudo",
+            category = SessionCategory.STUDY,
+            colorHex = 0xFF7AF527L,
+        ),
+        BrowserSession(
+            id = DEFAULT_SESSION_WORK_ID,
+            name = "Trabalho",
+            category = SessionCategory.WORK,
+            colorHex = 0xFF2CA8FFL,
+        ),
+        BrowserSession(
+            id = DEFAULT_SESSION_LEISURE_ID,
+            name = "Lazer",
+            category = SessionCategory.LEISURE,
+            colorHex = 0xFF9E6BFFL,
+        ),
+    )
+
+    fun seedTabs(): List<BrowserTab> = listOf(
+        BrowserTab(
+            id = "tab_estudo_youtube",
+            sessionId = DEFAULT_SESSION_STUDY_ID,
+            url = "https://m.youtube.com",
+            title = "YouTube",
+        ),
+        BrowserTab(
+            id = "tab_estudo_wiki",
+            sessionId = DEFAULT_SESSION_STUDY_ID,
+            url = "https://pt.wikipedia.org",
+            title = "Wikipédia",
+        ),
+        BrowserTab(
+            id = "tab_trabalho_google",
+            sessionId = DEFAULT_SESSION_WORK_ID,
+            url = "https://www.google.com/?hl=pt-BR",
+            title = "Google",
+        ),
+        BrowserTab(
+            id = "tab_trabalho_github",
+            sessionId = DEFAULT_SESSION_WORK_ID,
+            url = "https://github.com",
+            title = "GitHub",
+        ),
+        BrowserTab(
+            id = "tab_trabalho_g1",
+            sessionId = DEFAULT_SESSION_WORK_ID,
+            url = "https://g1.globo.com",
+            title = "G1 Notícias",
+        ),
+        BrowserTab(
+            id = "tab_lazer_reddit",
+            sessionId = DEFAULT_SESSION_LEISURE_ID,
+            url = "https://www.reddit.com",
+            title = "Reddit",
+        ),
+        BrowserTab(
+            id = "tab_lazer_youtube",
+            sessionId = DEFAULT_SESSION_LEISURE_ID,
+            url = "https://m.youtube.com",
+            title = "YouTube",
+        ),
+    )
+}
+
 object DefaultShortcuts {
     val list = listOf(
-        QuickShortcut("Google", "https://www.google.com/?hl=pt-BR", "G"),
-        QuickShortcut("Wikipédia", "https://pt.wikipedia.org", "W"),
-        QuickShortcut("YouTube", "https://m.youtube.com", "YT"),
-        QuickShortcut("G1 Notícias", "https://g1.globo.com", "G1"),
-        QuickShortcut("GitHub", "https://github.com", "GH"),
-        QuickShortcut("DuckDuckGo", "https://duckduckgo.com/?kl=br-pt", "DD"),
+        QuickShortcut("Google", "https://www.google.com/?hl=pt-BR", "G", 0xFF7AF527L),
+        QuickShortcut("YouTube", "https://m.youtube.com", "YT", 0xFFFF3333L),
+        QuickShortcut("GitHub", "https://github.com", "GH", 0xFF708090L),
+        QuickShortcut("Wikipédia", "https://pt.wikipedia.org", "W", 0xFFDADCDAL),
+        QuickShortcut("G1 Notícias", "https://g1.globo.com", "G1", 0xFFDD2C2CL),
+        QuickShortcut("DuckDuckGo", "https://duckduckgo.com/?kl=br-pt", "DD", 0xFFFF7A30L),
     )
 }

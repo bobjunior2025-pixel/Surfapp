@@ -15,7 +15,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,13 +39,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.browser.AppScreenMode
 import com.example.browser.BrowserAction
 import com.example.browser.BrowserSheet
 import com.example.browser.BrowserViewModel
+import com.example.browser.LongPressedLink
 import com.example.browser.SearchEngine
 import com.example.browser.UrlUtils
 import com.example.browser.WebViewCallbacks
@@ -54,14 +54,20 @@ import com.example.browser.WebViewManager
 import com.example.ui.components.AdBlockShieldSheet
 import com.example.ui.components.AddressToolbar
 import com.example.ui.components.BookmarksSheet
-import com.example.ui.components.CompactBottomNavBar
+import com.example.ui.components.BrowserBottomBar
 import com.example.ui.components.DesktopTabStrip
 import com.example.ui.components.FindInPageBar
 import com.example.ui.components.HistorySheet
+import com.example.ui.components.HubBottomBar
 import com.example.ui.components.ImportExportSheet
+import com.example.ui.components.LinkOptionsSheet
+import com.example.ui.components.NewSessionSheet
 import com.example.ui.components.NewTabHomePage
+import com.example.ui.components.SessionsDashboard
 import com.example.ui.components.SettingsSheet
+import com.example.ui.components.SplitScreenWorkspace
 import com.example.ui.components.TabsOverviewSheet
+import com.example.ui.components.UnifiedCommandSearchOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,11 +77,14 @@ fun PaperSurfApp(
     viewModel: BrowserViewModel,
     initialExternalUrl: Pair<Long, String>? = null,
     externalSearchRequest: Pair<Long, String>? = null,
+    externalImportUri: Pair<Long, Uri>? = null,
+    externalImportText: Pair<Long, String>? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val activeTab = state.activeTab
+    val focusedTab = state.focusedTab
+    val sessionTabs = state.sessionTabs
     val snackbarHostState = remember { SnackbarHostState() }
 
     val addedBookmarkMsg = stringResource(R.string.bookmark_added)
@@ -89,6 +98,41 @@ fun PaperSurfApp(
     var customView by remember { mutableStateOf<View?>(null) }
     var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    var longPressedLink by remember { mutableStateOf<LongPressedLink?>(null) }
+    var clipboardImportCandidate by remember { mutableStateOf<String?>(null) }
+
+    fun importFromUri(uri: Uri) {
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (bytes == null || bytes.isEmpty()) {
+                viewModel.showMessage(importReadErrorMsg)
+                return@launch
+            }
+            val isZip = bytes.size >= 2 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
+            if (isZip) {
+                viewModel.importFromZipBytes(bytes)
+            } else {
+                val text = String(bytes, Charsets.UTF_8)
+                viewModel.importFromContent(text)
+            }
+        }
+    }
+
+    fun detectClipboardLinks(): String? {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val text = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+        return if (!text.isNullOrBlank() && (text.contains("http://") || text.contains("https://") || text.contains("<a ", ignoreCase = true))) {
+            text
+        } else {
+            null
+        }
+    }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -100,22 +144,7 @@ fun PaperSurfApp(
     val importFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val content = withContext(Dispatchers.IO) {
-                try {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)
-                        ?.use { it.readText() }
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            if (content.isNullOrBlank()) {
-                viewModel.showMessage(importReadErrorMsg)
-            } else {
-                viewModel.importFromContent(content)
-            }
-        }
+        if (uri != null) importFromUri(uri)
     }
 
     val exportHtmlLauncher = rememberLauncherForActivityResult(
@@ -184,6 +213,9 @@ fun PaperSurfApp(
                 onOpenNewTab = { url, isPrivate ->
                     viewModel.addTab(url = url, isPrivate = isPrivate, select = true)
                 },
+                onLinkLongPressed = { link ->
+                    longPressedLink = link
+                },
                 onSearchSelectionInNewTab = { query, isPrivate ->
                     viewModel.searchOnGoogleInNewTab(query, isPrivate)
                 },
@@ -227,7 +259,6 @@ fun PaperSurfApp(
         }
     }
 
-    // Abre URLs externas recebidas pelo Android
     LaunchedEffect(initialExternalUrl) {
         val url = initialExternalUrl?.second
         if (!url.isNullOrBlank()) {
@@ -235,7 +266,6 @@ fun PaperSurfApp(
         }
     }
 
-    // Abre pesquisa no Google em nova aba quando texto é selecionado em outros apps
     LaunchedEffect(externalSearchRequest) {
         val query = externalSearchRequest?.second
         if (!query.isNullOrBlank()) {
@@ -243,19 +273,41 @@ fun PaperSurfApp(
         }
     }
 
-    // Carrega URL pendente no WebView da aba ativa
+    LaunchedEffect(externalImportUri) {
+        val uri = externalImportUri?.second ?: return@LaunchedEffect
+        importFromUri(uri)
+        viewModel.openSheet(BrowserSheet.IMPORT_DATA)
+    }
+
+    LaunchedEffect(externalImportText) {
+        val text = externalImportText?.second ?: return@LaunchedEffect
+        if (text.contains("<a ", ignoreCase = true) || text.lines().size > 2) {
+            viewModel.importFromContent(text)
+            viewModel.openSheet(BrowserSheet.IMPORT_DATA)
+        } else {
+            val resolved = UrlUtils.resolveInput(text, SearchEngine.GOOGLE)
+            viewModel.addTab(url = resolved, select = true)
+        }
+    }
+
+    LaunchedEffect(state.activeSheet) {
+        if (state.activeSheet == BrowserSheet.IMPORT_DATA) {
+            clipboardImportCandidate = detectClipboardLinks()
+        }
+    }
+
     LaunchedEffect(state.navigationRequestId, state.pendingUrl) {
         val url = state.pendingUrl ?: return@LaunchedEffect
-        val tab = state.activeTab
+        val targetId = state.pendingTargetTabId ?: state.focusedTab.id
+        val tab = state.tabs.firstOrNull { it.id == targetId } ?: state.focusedTab
         webViewManager.getOrCreate(tab)
         webViewManager.loadUrl(tab.id, url)
         viewModel.consumePendingUrl()
     }
 
-    // Executa ações imperativas no WebView ativo
     LaunchedEffect(state.pendingActionId, state.pendingAction) {
         val action = state.pendingAction ?: return@LaunchedEffect
-        val wv = webViewManager.get(state.activeTab.id)
+        val wv = webViewManager.get(state.focusedTab.id)
         when (action) {
             BrowserAction.Back -> {
                 if (wv?.canGoBack() == true) {
@@ -271,11 +323,11 @@ fun PaperSurfApp(
             is BrowserAction.FindNext -> wv?.findNext(action.forward)
             BrowserAction.ClearFind -> wv?.clearMatches()
             is BrowserAction.ToggleDesktopMode -> webViewManager.applyDesktopMode(
-                state.activeTab.id,
+                state.focusedTab.id,
                 action.enabled,
             )
             is BrowserAction.SetJavaScript -> webViewManager.applyJavaScript(
-                state.activeTab.id,
+                state.focusedTab.id,
                 action.enabled,
             )
         }
@@ -289,33 +341,42 @@ fun PaperSurfApp(
     }
 
     val handleBack: () -> Unit = {
-        val wv = webViewManager.get(activeTab.id)
+        val wv = webViewManager.get(focusedTab.id)
         when {
             customView != null -> {
                 customView = null
                 customViewCallback?.onCustomViewHidden()
                 customViewCallback = null
             }
+            longPressedLink != null -> longPressedLink = null
+            state.isCommandSearchOpen -> viewModel.closeCommandSearch()
             state.activeSheet != BrowserSheet.NONE -> viewModel.closeSheet()
             state.findState.isVisible -> viewModel.closeFindInPage()
-            !activeTab.isHomePage && wv?.canGoBack() == true -> wv.goBack()
-            !activeTab.isHomePage -> viewModel.goHome()
+            state.appScreenMode == AppScreenMode.SESSIONS -> viewModel.setAppScreenMode(AppScreenMode.BROWSER)
+            state.splitState.isEnabled && wv?.canGoBack() == true -> wv.goBack()
+            state.splitState.isEnabled -> viewModel.toggleSplitScreen()
+            !focusedTab.isHomePage && wv?.canGoBack() == true -> wv.goBack()
+            !focusedTab.isHomePage -> viewModel.goHome()
         }
     }
 
     BackHandler(
         enabled = customView != null ||
+            longPressedLink != null ||
+            state.isCommandSearchOpen ||
             state.activeSheet != BrowserSheet.NONE ||
             state.findState.isVisible ||
-            !activeTab.isHomePage,
+            state.appScreenMode == AppScreenMode.SESSIONS ||
+            state.splitState.isEnabled ||
+            !focusedTab.isHomePage,
         onBack = handleBack,
     )
 
-    val activeHost = UrlUtils.extractHost(activeTab.url)
+    val activeHost = UrlUtils.extractHost(focusedTab.url)
     val isAdBlockActiveForPage = state.settings.adBlockEnabled &&
         (activeHost.isEmpty() || !state.settings.allowedHosts.contains(activeHost))
-    val isBookmarked = activeTab.url.isNotBlank() &&
-        state.bookmarks.any { it.url == activeTab.url }
+    val isBookmarked = focusedTab.url.isNotBlank() &&
+        state.bookmarks.any { it.url == focusedTab.url }
 
     if (customView != null) {
         Box(
@@ -345,9 +406,7 @@ fun PaperSurfApp(
         return
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWide = maxWidth >= 600.dp
-
+    Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -360,40 +419,79 @@ fun PaperSurfApp(
                         .statusBarsPadding(),
                 ) {
                     DesktopTabStrip(
-                        tabs = state.tabs,
-                        activeTabId = state.activeTabId,
-                        isActivePrivate = activeTab.isPrivate,
+                        tabs = sessionTabs,
+                        activeTabId = focusedTab.id,
+                        isActivePrivate = focusedTab.isPrivate,
+                        isSplitScreenEnabled = state.splitState.isEnabled,
                         onSelectTab = { viewModel.selectTab(it) },
                         onCloseTab = { tabId ->
                             val removed = viewModel.closeTab(tabId)
                             if (removed != null) webViewManager.remove(removed)
                         },
                         onNewTab = { viewModel.addTab() },
-                        onOpenTabOverview = { viewModel.openSheet(BrowserSheet.TABS) },
+                        onToggleSplitScreen = { viewModel.toggleSplitScreen() },
                     )
 
-                    AddressToolbar(
-                        activeTab = activeTab,
-                        isAdBlockActiveForPage = isAdBlockActiveForPage,
-                        isBookmarked = isBookmarked,
-                        onNavigateInput = { viewModel.navigateToInput(it) },
+                    if (state.appScreenMode == AppScreenMode.BROWSER) {
+                        AddressToolbar(
+                            activeTab = focusedTab,
+                            isAdBlockActiveForPage = isAdBlockActiveForPage,
+                            isBookmarked = isBookmarked,
+                            showBookmarksBar = state.settings.showBookmarksBar,
+                            bookmarks = state.bookmarks,
+                            onOpenCommandSearch = { viewModel.openCommandSearch() },
+                            onReloadOrStop = {
+                                if (focusedTab.isLoading) {
+                                    viewModel.dispatchAction(BrowserAction.Stop)
+                                } else {
+                                    viewModel.dispatchAction(BrowserAction.Reload)
+                                }
+                            },
+                            onToggleBookmark = {
+                                viewModel.toggleBookmarkForCurrentTab(
+                                    addedBookmarkMsg,
+                                    removedBookmarkMsg,
+                                )
+                            },
+                            onOpenShield = { viewModel.openSheet(BrowserSheet.ADBLOCK) },
+                            onHome = { viewModel.goHome() },
+                            onOpenUrl = { viewModel.navigateToUrl(it) },
+                            onOpenAllBookmarks = { viewModel.openSheet(BrowserSheet.BOOKMARKS) },
+                        )
+
+                        FindInPageBar(
+                            state = state.findState,
+                            onQueryChange = { viewModel.updateFindQuery(it) },
+                            onNext = { viewModel.dispatchAction(BrowserAction.FindNext(true)) },
+                            onPrevious = { viewModel.dispatchAction(BrowserAction.FindNext(false)) },
+                            onClose = { viewModel.closeFindInPage() },
+                        )
+                    }
+                }
+            },
+            bottomBar = {
+                if (state.appScreenMode == AppScreenMode.SESSIONS) {
+                    HubBottomBar(
+                        onOpenBrowser = { viewModel.setAppScreenMode(AppScreenMode.BROWSER) },
+                        onNewTab = { viewModel.addTab() },
+                        onOpenBookmarks = { viewModel.openSheet(BrowserSheet.BOOKMARKS) },
+                        onOpenSettings = { viewModel.openSheet(BrowserSheet.SETTINGS) },
+                        modifier = Modifier.navigationBarsPadding(),
+                    )
+                } else {
+                    BrowserBottomBar(
+                        canGoBack = focusedTab.canGoBack,
+                        canGoForward = focusedTab.canGoForward,
+                        isHomePage = focusedTab.isHomePage,
+                        isSplitScreenEnabled = state.splitState.isEnabled,
+                        tabCount = state.tabs.size,
+                        isPrivate = focusedTab.isPrivate,
+                        isDesktopMode = focusedTab.isDesktopMode,
                         onBack = { viewModel.dispatchAction(BrowserAction.Back) },
                         onForward = { viewModel.dispatchAction(BrowserAction.Forward) },
-                        onReloadOrStop = {
-                            if (activeTab.isLoading) {
-                                viewModel.dispatchAction(BrowserAction.Stop)
-                            } else {
-                                viewModel.dispatchAction(BrowserAction.Reload)
-                            }
-                        },
-                        onHome = { viewModel.goHome() },
-                        onToggleBookmark = {
-                            viewModel.toggleBookmarkForCurrentTab(
-                                addedBookmarkMsg,
-                                removedBookmarkMsg,
-                            )
-                        },
-                        onOpenShield = { viewModel.openSheet(BrowserSheet.ADBLOCK) },
+                        onOpenSessions = { viewModel.setAppScreenMode(AppScreenMode.SESSIONS) },
+                        onToggleSplitScreen = { viewModel.toggleSplitScreen() },
+                        onOpenTabOverview = { viewModel.openSheet(BrowserSheet.TABS) },
                         onNewTab = { viewModel.addTab() },
                         onNewPrivateTab = { viewModel.addTab(isPrivate = true) },
                         onOpenBookmarks = { viewModel.openSheet(BrowserSheet.BOOKMARKS) },
@@ -405,55 +503,26 @@ fun PaperSurfApp(
                         onOpenFindInPage = { viewModel.openFindInPage() },
                         onToggleDesktopMode = { viewModel.toggleDesktopModeForActiveTab() },
                         onShare = {
-                            if (activeTab.url.isNotBlank()) {
+                            if (focusedTab.url.isNotBlank()) {
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, activeTab.url)
-                                    putExtra(Intent.EXTRA_SUBJECT, activeTab.title)
+                                    putExtra(Intent.EXTRA_TEXT, focusedTab.url)
+                                    putExtra(Intent.EXTRA_SUBJECT, focusedTab.title)
                                 }
                                 context.startActivity(Intent.createChooser(sendIntent, null))
                             }
                         },
                         onCopyLink = {
-                            if (activeTab.url.isNotBlank()) {
+                            if (focusedTab.url.isNotBlank()) {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
                                     as? ClipboardManager
                                 clipboard?.setPrimaryClip(
-                                    ClipData.newPlainText("Link", activeTab.url)
+                                    ClipData.newPlainText("Link", focusedTab.url)
                                 )
                                 viewModel.showMessage(linkCopiedMsg)
                             }
                         },
                         onOpenSettings = { viewModel.openSheet(BrowserSheet.SETTINGS) },
-                    )
-
-                    FindInPageBar(
-                        state = state.findState,
-                        onQueryChange = { viewModel.updateFindQuery(it) },
-                        onNext = { viewModel.dispatchAction(BrowserAction.FindNext(true)) },
-                        onPrevious = { viewModel.dispatchAction(BrowserAction.FindNext(false)) },
-                        onClose = { viewModel.closeFindInPage() },
-                    )
-                }
-            },
-            bottomBar = {
-                if (!isWide) {
-                    CompactBottomNavBar(
-                        canGoBack = activeTab.canGoBack,
-                        canGoForward = activeTab.canGoForward,
-                        isHomePage = activeTab.isHomePage,
-                        isBookmarked = isBookmarked,
-                        isPrivate = activeTab.isPrivate,
-                        onBack = { viewModel.dispatchAction(BrowserAction.Back) },
-                        onForward = { viewModel.dispatchAction(BrowserAction.Forward) },
-                        onHome = { viewModel.goHome() },
-                        onToggleBookmark = {
-                            viewModel.toggleBookmarkForCurrentTab(
-                                addedBookmarkMsg,
-                                removedBookmarkMsg,
-                            )
-                        },
-                        onNewTab = { viewModel.addTab() },
                         modifier = Modifier.navigationBarsPadding(),
                     )
                 }
@@ -463,50 +532,145 @@ fun PaperSurfApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .imePadding()
-                    .let { base ->
-                        if (isWide) base.navigationBarsPadding() else base
-                    },
+                    .imePadding(),
             ) {
-                if (activeTab.isHomePage) {
-                    NewTabHomePage(
-                        isPrivate = activeTab.isPrivate,
-                        adBlockEnabled = state.settings.adBlockEnabled,
-                        totalBlockedAllTime = state.settings.totalBlockedAllTime,
-                        searchEngine = state.settings.searchEngine,
-                        bookmarks = state.bookmarks,
-                        onSearch = { viewModel.navigateToInput(it) },
-                        onOpenUrl = { viewModel.navigateToUrl(it) },
-                        onOpenShield = { viewModel.openSheet(BrowserSheet.ADBLOCK) },
-                    )
-                } else {
-                    AndroidView(
-                        factory = { ctx -> FrameLayout(ctx) },
-                        update = { container ->
-                            val targetWebView = webViewManager.getOrCreate(activeTab)
-                            val currentChild = container.getChildAt(0)
-                            if (currentChild !== targetWebView) {
-                                container.removeAllViews()
-                                (targetWebView.parent as? ViewGroup)?.removeView(targetWebView)
-                                container.addView(
-                                    targetWebView,
-                                    FrameLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ),
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                when {
+                    state.appScreenMode == AppScreenMode.SESSIONS -> {
+                        SessionsDashboard(
+                            sessions = state.sessions,
+                            activeSessionId = state.activeSessionId,
+                            allTabs = state.tabs,
+                            totalBlockedAllTime = state.settings.totalBlockedAllTime,
+                            onSelectSession = { viewModel.selectSession(it) },
+                            onSelectTab = { viewModel.selectTab(it) },
+                            onCreateSessionClick = { viewModel.openSheet(BrowserSheet.NEW_SESSION) },
+                            onDeleteSession = { sessionId ->
+                                val removed = viewModel.deleteSession(sessionId)
+                                removed.forEach { webViewManager.remove(it) }
+                            },
+                            onOpenCommandSearch = { viewModel.openCommandSearch() },
+                            onOpenShield = { viewModel.openSheet(BrowserSheet.ADBLOCK) },
+                        )
+                    }
+
+                    state.splitState.isEnabled && state.rightSplitTab != null -> {
+                        SplitScreenWorkspace(
+                            splitState = state.splitState,
+                            leftTab = state.leftSplitTab,
+                            rightTab = state.rightSplitTab!!,
+                            webViewManager = webViewManager,
+                            adBlockEnabled = state.settings.adBlockEnabled,
+                            totalBlockedAllTime = state.settings.totalBlockedAllTime,
+                            searchEngine = state.settings.searchEngine,
+                            bookmarks = state.bookmarks,
+                            onFocusPane = { viewModel.focusSplitPane(it) },
+                            onDragRatio = { viewModel.updateSplitRatio(it) },
+                            onSwapPanes = { viewModel.swapSplitPanes() },
+                            onCloseSplit = { viewModel.toggleSplitScreen() },
+                            onNavigateInTab = { tabId, input ->
+                                viewModel.navigateToInput(input, targetTabId = tabId)
+                            },
+                            onOpenShield = { viewModel.openSheet(BrowserSheet.ADBLOCK) },
+                        )
+                    }
+
+                    focusedTab.isHomePage -> {
+                        NewTabHomePage(
+                            isPrivate = focusedTab.isPrivate,
+                            adBlockEnabled = state.settings.adBlockEnabled,
+                            totalBlockedAllTime = state.settings.totalBlockedAllTime,
+                            searchEngine = state.settings.searchEngine,
+                            bookmarks = state.bookmarks,
+                            onSearch = { viewModel.navigateToInput(it) },
+                            onOpenUrl = { viewModel.navigateToUrl(it) },
+                            onOpenShield = { viewModel.openSheet(BrowserSheet.ADBLOCK) },
+                        )
+                    }
+
+                    else -> {
+                        AndroidView(
+                            factory = { ctx -> FrameLayout(ctx) },
+                            update = { container ->
+                                val targetWebView = webViewManager.getOrCreate(focusedTab)
+                                if (container.getChildAt(0) !== targetWebView) {
+                                    container.removeAllViews()
+                                    (targetWebView.parent as? ViewGroup)?.removeView(targetWebView)
+                                    container.addView(
+                                        targetWebView,
+                                        FrameLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
         }
+
+        if (state.isCommandSearchOpen) {
+            UnifiedCommandSearchOverlay(
+                query = state.commandQuery,
+                activeFilter = state.commandFilter,
+                allTabs = state.tabs,
+                bookmarks = state.bookmarks,
+                history = state.history,
+                searchEngine = state.settings.searchEngine,
+                onQueryChange = { viewModel.updateCommandQuery(it) },
+                onFilterChange = { viewModel.updateCommandFilter(it) },
+                onSubmitQuery = { viewModel.navigateToInput(it) },
+                onSearchInNewTab = { viewModel.searchOnGoogleInNewTab(it) },
+                onSelectTab = { viewModel.selectTab(it) },
+                onOpenUrl = { viewModel.navigateToUrl(it) },
+                onOpenUrlInNewTab = { url -> viewModel.addTab(url = url, select = true) },
+                onClose = { viewModel.closeCommandSearch() },
+            )
+        }
+    }
+
+    // Long-press link menu ("Abrir em nova aba", "Segundo plano", "Aba privada", "Copiar", "Compartilhar")
+    longPressedLink?.let { link ->
+        LinkOptionsSheet(
+            url = link.url,
+            title = link.title,
+            onDismiss = { longPressedLink = null },
+            onOpenInNewTab = {
+                longPressedLink = null
+                viewModel.addTab(url = link.url, isPrivate = focusedTab.isPrivate, select = true)
+            },
+            onOpenInBackgroundTab = {
+                longPressedLink = null
+                viewModel.addTab(url = link.url, isPrivate = focusedTab.isPrivate, select = false)
+                viewModel.showMessage("Link aberto em uma nova aba.")
+            },
+            onOpenInPrivateTab = {
+                longPressedLink = null
+                viewModel.addTab(url = link.url, isPrivate = true, select = true)
+            },
+            onCopyLink = {
+                longPressedLink = null
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("Link", link.url))
+                viewModel.showMessage(linkCopiedMsg)
+            },
+            onShareLink = {
+                longPressedLink = null
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, link.url)
+                    putExtra(Intent.EXTRA_SUBJECT, link.title)
+                }
+                context.startActivity(Intent.createChooser(sendIntent, null))
+            },
+        )
     }
 
     when (state.activeSheet) {
         BrowserSheet.ADBLOCK -> AdBlockShieldSheet(
-            activeTab = activeTab,
+            activeTab = focusedTab,
             settings = state.settings,
             onDismiss = { viewModel.closeSheet() },
             onToggleGlobal = { viewModel.toggleAdBlockGlobal(it) },
@@ -516,8 +680,8 @@ fun PaperSurfApp(
         )
 
         BrowserSheet.TABS -> TabsOverviewSheet(
-            tabs = state.tabs,
-            activeTabId = state.activeTabId,
+            tabs = sessionTabs,
+            activeTabId = focusedTab.id,
             onDismiss = { viewModel.closeSheet() },
             onSelectTab = { viewModel.selectTab(it) },
             onCloseTab = { tabId ->
@@ -528,7 +692,7 @@ fun PaperSurfApp(
             onNewTab = { viewModel.addTab() },
             onNewPrivateTab = { viewModel.addTab(isPrivate = true) },
             onCloseAllTabs = {
-                val removed = viewModel.closeAllTabs()
+                val removed = viewModel.closeAllTabsInActiveSession()
                 removed.forEach { webViewManager.remove(it) }
             },
         )
@@ -549,12 +713,28 @@ fun PaperSurfApp(
 
         BrowserSheet.IMPORT_DATA -> ImportExportSheet(
             lastImportSummary = state.lastImportSummary,
+            clipboardPreview = clipboardImportCandidate,
             hasBookmarks = state.bookmarks.isNotEmpty(),
             hasHistory = state.history.isNotEmpty(),
             onDismiss = { viewModel.closeSheet() },
+            onOpenUrlInNewTab = { url -> viewModel.addTab(url = url, select = true) },
+            onImportClipboard = {
+                val text = clipboardImportCandidate
+                if (!text.isNullOrBlank()) {
+                    viewModel.importFromContent(text)
+                    clipboardImportCandidate = null
+                }
+            },
             onPickFile = {
                 importFileLauncher.launch(
-                    arrayOf("text/html", "application/json", "text/csv", "text/plain", "*/*")
+                    arrayOf(
+                        "application/zip",
+                        "text/html",
+                        "application/json",
+                        "text/csv",
+                        "text/plain",
+                        "*/*",
+                    )
                 )
             },
             onImportPastedText = { content, asHistory ->
@@ -568,11 +748,19 @@ fun PaperSurfApp(
             },
         )
 
+        BrowserSheet.NEW_SESSION -> NewSessionSheet(
+            onDismiss = { viewModel.closeSheet() },
+            onCreateSession = { name, category, colorHex ->
+                viewModel.createSession(name, category, colorHex)
+            },
+        )
+
         BrowserSheet.SETTINGS -> SettingsSheet(
             settings = state.settings,
             onDismiss = { viewModel.closeSheet() },
             onSelectSearchEngine = { viewModel.setSearchEngine(it) },
             onSelectThemeMode = { viewModel.setThemeMode(it) },
+            onToggleShowBookmarksBar = { viewModel.toggleShowBookmarksBar(it) },
             onToggleDesktopDefault = { viewModel.toggleDesktopModeDefault(it) },
             onToggleJavaScript = { viewModel.toggleJavaScript(it) },
             onToggleAdBlock = { viewModel.toggleAdBlockGlobal(it) },

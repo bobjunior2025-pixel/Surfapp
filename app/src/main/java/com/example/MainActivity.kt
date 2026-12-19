@@ -1,6 +1,8 @@
 package com.example
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,6 +23,8 @@ class MainActivity : ComponentActivity() {
     private val viewModel: BrowserViewModel by viewModels()
     private var incomingUrl by mutableStateOf<Pair<Long, String>?>(null)
     private var incomingSearchQuery by mutableStateOf<Pair<Long, String>?>(null)
+    private var incomingImportUri by mutableStateOf<Pair<Long, Uri>?>(null)
+    private var incomingImportText by mutableStateOf<Pair<Long, String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +44,8 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     initialExternalUrl = incomingUrl,
                     externalSearchRequest = incomingSearchQuery,
+                    externalImportUri = incomingImportUri,
+                    externalImportText = incomingImportText,
                 )
             }
         }
@@ -70,6 +76,22 @@ class MainActivity : ComponentActivity() {
                     ?.trim()
                 if (!selectedText.isNullOrEmpty()) {
                     incomingSearchQuery = timestamp to selectedText
+                }
+            }
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (streamUri != null) {
+                    incomingImportUri = timestamp to streamUri
+                } else {
+                    val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+                    if (!sharedText.isNullOrEmpty()) {
+                        incomingImportText = timestamp to sharedText
+                    }
                 }
             }
         }

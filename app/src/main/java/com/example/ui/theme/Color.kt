@@ -2,34 +2,43 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// PaperSurf brand accents inspired by the emerald neon surf icon
-val SurfEmerald = Color(0xFF00D646)
-val SurfEmeraldBright = Color(0xFF14F15C)
-val SurfEmeraldDeep = Color(0xFF009A32)
-val SurfEmeraldSoftLight = Color(0xFFD7F8E0)
-val SurfEmeraldSoftDark = Color(0xFF0B351A)
+// Electric neon lime-green brand accents matching the PaperSurf design mockups
+val SurfNeonLime = Color(0xFFA8FF20)
+val SurfNeonGreen = Color(0xFF6EF530)
+val SurfEmerald = Color(0xFF2EDB4A)
+val SurfEmeraldDeep = Color(0xFF147E2B)
+val SurfNeonSoftDark = Color(0xFF182E12)
+val SurfNeonSoftLight = Color(0xFFE3FCD4)
+val SurfInkOnNeon = Color(0xFF0A1104)
 
-// Light "Crisp Paper" palette
-val PaperCanvas = Color(0xFFF6F7F5)
+// Deep Obsidian Dark palette (default to match mockups)
+val ObsidianCanvas = Color(0xFF070A07)
+val ObsidianSurface = Color(0xFF0F1410)
+val ObsidianChrome = Color(0xFF090D0A)
+val ObsidianElevated = Color(0xFF161E18)
+val ObsidianCardBorder = Color(0xFF233025)
+val ObsidianInk = Color(0xFFF0F5EE)
+val ObsidianInkMuted = Color(0xFF8FA092)
+val ObsidianOutline = Color(0xFF28362B)
+
+// Clean Light Paper palette (optional in Settings)
+val PaperCanvas = Color(0xFFF4F7F2)
 val PaperSurface = Color(0xFFFFFFFF)
-val PaperChrome = Color(0xFFE7EAE6)
-val PaperChromeMuted = Color(0xFFDDE1DC)
-val PaperInk = Color(0xFF101613)
-val PaperInkMuted = Color(0xFF526058)
-val PaperOutline = Color(0xFFCBD2CD)
+val PaperChrome = Color(0xFFE6ECE3)
+val PaperChromeMuted = Color(0xFFDCE4D8)
+val PaperInk = Color(0xFF0E150F)
+val PaperInkMuted = Color(0xFF4F5E52)
+val PaperOutline = Color(0xFFC8D2C5)
 
-// Dark "Obsidian Surf" palette
-val ObsidianCanvas = Color(0xFF070A08)
-val ObsidianSurface = Color(0xFF111613)
-val ObsidianChrome = Color(0xFF0B0F0D)
-val ObsidianElevated = Color(0xFF18201B)
-val ObsidianInk = Color(0xFFEAF2EC)
-val ObsidianInkMuted = Color(0xFF93A398)
-val ObsidianOutline = Color(0xFF26332A)
+// Session & semantic accents
+val SessionStudyGreen = Color(0xFF7AF527)
+val SessionWorkBlue = Color(0xFF2CA8FF)
+val SessionLeisurePurple = Color(0xFF9E6BFF)
+val SessionOrange = Color(0xFFFF8A2A)
+val SessionTeal = Color(0xFF20D6B8)
 
-// Semantic status colors
 val ShieldDanger = Color(0xFFE53935)
-val ShieldWarning = Color(0xFFF59E0B)
-val PrivateAccent = Color(0xFF9D7BFF)
-val PrivateSurfaceDark = Color(0xFF161321)
-val PrivateChromeDark = Color(0xFF0E0B16)
+val ShieldWarning = Color(0xFFF5A623)
+val PrivateAccent = Color(0xFFA27BFF)
+val PrivateSurfaceDark = Color(0xFF151120)
+val PrivateChromeDark = Color(0xFF0D0A15)

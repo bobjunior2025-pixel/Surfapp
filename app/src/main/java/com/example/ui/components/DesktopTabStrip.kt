@@ -17,12 +17,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Splitscreen
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -47,17 +48,19 @@ import com.example.browser.BrowserTab
 import com.example.browser.UrlUtils
 import com.example.ui.theme.PrivateAccent
 import com.example.ui.theme.PrivateChromeDark
-import com.example.ui.theme.PrivateSurfaceDark
+import com.example.ui.theme.SurfInkOnNeon
+import com.example.ui.theme.SurfNeonLime
 
 @Composable
 fun DesktopTabStrip(
     tabs: List<BrowserTab>,
     activeTabId: String,
     isActivePrivate: Boolean,
+    isSplitScreenEnabled: Boolean,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onNewTab: () -> Unit,
-    onOpenTabOverview: () -> Unit,
+    onToggleSplitScreen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -73,26 +76,20 @@ fun DesktopTabStrip(
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
 
-    val activeTabSurfaceColor = if (isActivePrivate) {
-        PrivateSurfaceDark
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(54.dp)
             .background(trayColor)
     ) {
         val isWide = maxWidth >= 600.dp
-        val tabWidth: Dp = if (isWide) 216.dp else 156.dp
+        val tabWidth: Dp = if (isWide) 208.dp else 154.dp
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .padding(start = 6.dp, top = 4.dp, end = 4.dp),
+                .padding(start = 6.dp, top = 6.dp, end = 6.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             LazyRow(
@@ -101,21 +98,16 @@ fun DesktopTabStrip(
                     .weight(1f)
                     .fillMaxHeight(),
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 itemsIndexed(
                     items = tabs,
                     key = { _, tab -> tab.id },
-                ) { index, tab ->
+                ) { _, tab ->
                     val isActive = tab.id == activeTabId
-                    val nextIsActive = tabs.getOrNull(index + 1)?.id == activeTabId
-                    val showDivider = !isActive && !nextIsActive && index < tabs.lastIndex
-
                     DesktopTabItem(
                         tab = tab,
                         isActive = isActive,
-                        showTrailingDivider = showDivider,
-                        activeSurfaceColor = activeTabSurfaceColor,
                         tabWidth = tabWidth,
                         onSelect = { onSelectTab(tab.id) },
                         onClose = { onCloseTab(tab.id) },
@@ -123,61 +115,52 @@ fun DesktopTabStrip(
                 }
             }
 
-            // Pinned desktop-style "+" New Tab button
+            // Split screen toggle icon right in the tab bar (like Image 1 center phone)
             IconButton(
-                onClick = onNewTab,
+                onClick = onToggleSplitScreen,
                 modifier = Modifier
                     .padding(bottom = 2.dp)
-                    .testTag("new_tab_button"),
+                    .testTag("tabstrip_split_button"),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = stringResource(R.string.new_tab),
-                    tint = if (isActivePrivate) {
-                        Color.White.copy(alpha = 0.9f)
+                    imageVector = Icons.Rounded.Splitscreen,
+                    contentDescription = stringResource(R.string.split_screen),
+                    tint = if (isSplitScreenEnabled) {
+                        MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.onSurface
+                        MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(19.dp),
                 )
             }
 
-            // Tab overview counter badge (handy when many tabs are open)
+            // Circular outlined "+" New Tab button (like Image 2)
             Box(
                 modifier = Modifier
                     .padding(bottom = 2.dp)
                     .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onOpenTabOverview)
-                    .testTag("tab_overview_button"),
+                    .clip(CircleShape)
+                    .clickable(onClick = onNewTab)
+                    .testTag("new_tab_button"),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
-                    shape = RoundedCornerShape(7.dp),
-                    color = Color.Transparent,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(
-                        width = 1.6.dp,
-                        color = if (isActivePrivate) {
-                            PrivateAccent
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outline,
                     ),
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(width = 24.dp, height = 22.dp),
+                        modifier = Modifier.size(32.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = if (tabs.size > 99) "∞" else tabs.size.toString(),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isActivePrivate) {
-                                Color.White
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.new_tab),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -190,21 +173,22 @@ fun DesktopTabStrip(
 private fun DesktopTabItem(
     tab: BrowserTab,
     isActive: Boolean,
-    showTrailingDivider: Boolean,
-    activeSurfaceColor: Color,
     tabWidth: Dp,
     onSelect: () -> Unit,
     onClose: () -> Unit,
 ) {
     val tabShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
-    val accentColor = when {
-        tab.isPrivate -> PrivateAccent
-        else -> MaterialTheme.colorScheme.primary
+
+    // Signature neon lime-green active tab with crisp dark ink (Image 2!)
+    val bgColor = when {
+        isActive && tab.isPrivate -> PrivateAccent
+        isActive -> SurfNeonLime
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
     }
 
-    val backgroundColor = when {
-        isActive -> activeSurfaceColor
-        else -> Color.Transparent
+    val contentColor = when {
+        isActive -> SurfInkOnNeon
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     val label = when {
@@ -214,106 +198,112 @@ private fun DesktopTabItem(
         else -> stringResource(R.string.new_tab)
     }
 
-    Row(
+    Box(
         modifier = Modifier
             .height(48.dp)
             .width(tabWidth)
+            .clip(tabShape)
+            .background(bgColor)
+            .clickable(onClick = onSelect)
             .testTag(if (isActive) "active_browser_tab" else "inactive_browser_tab"),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .fillMaxHeight()
-                .clip(tabShape)
-                .background(backgroundColor)
-                .clickable(onClick = onSelect),
+                .padding(start = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Subtle PC-style top accent bar on active tab
-            if (isActive) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.5.dp)
-                        .background(accentColor)
-                        .align(Alignment.TopCenter)
+            if (tab.isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(15.dp),
+                    strokeWidth = 2.dp,
+                    color = if (isActive) SurfInkOnNeon else MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                TabFaviconBadge(
+                    tab = tab,
+                    isActive = isActive,
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-                    .padding(start = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Text(
+                text = label,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.testTag("close_tab_button"),
             ) {
-                if (tab.isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
-                        color = accentColor,
-                    )
-                } else {
-                    val icon = when {
-                        tab.isPrivate -> Icons.Rounded.VisibilityOff
-                        tab.isHomePage -> Icons.Rounded.Home
-                        else -> Icons.Rounded.Public
-                    }
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = when {
-                            isActive && tab.isPrivate -> PrivateAccent
-                            isActive -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Text(
-                    text = label,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-                    color = when {
-                        isActive && tab.isPrivate -> Color.White
-                        isActive -> MaterialTheme.colorScheme.onSurface
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.close_tab),
+                    tint = if (isActive) SurfInkOnNeon.copy(alpha = 0.85f)
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    modifier = Modifier.size(15.dp),
                 )
-
-                // Accessible 48dp close target while keeping inner visual sleek
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier.testTag("close_tab_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = stringResource(R.string.close_tab),
-                        tint = if (isActive) {
-                            if (tab.isPrivate) Color.White.copy(alpha = 0.8f)
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        },
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
             }
         }
+    }
+}
 
-        if (showTrailingDivider) {
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(20.dp)
-                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+@Composable
+fun TabFaviconBadge(
+    tab: BrowserTab,
+    isActive: Boolean,
+    size: Dp = 18.dp,
+) {
+    val host = UrlUtils.extractHost(tab.url)
+    val badgeColor = when {
+        tab.isPrivate -> if (isActive) SurfInkOnNeon else PrivateAccent
+        host.contains("youtube") -> Color(0xFFFF2B2B)
+        host.contains("github") -> Color(0xFF2B3137)
+        host.contains("google") -> Color(0xFF1F6FEB)
+        host.contains("wikipedia") -> Color(0xFFE5E7E4)
+        host.contains("g1.globo") -> Color(0xFFC4170C)
+        host.contains("reddit") -> Color(0xFFFF4500)
+        isActive -> SurfInkOnNeon
+        else -> MaterialTheme.colorScheme.outline
+    }
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(5.dp))
+            .background(badgeColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            tab.isPrivate -> Icon(
+                imageVector = Icons.Rounded.VisibilityOff,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(11.dp),
             )
+            tab.isHomePage -> Icon(
+                imageVector = Icons.Rounded.Home,
+                contentDescription = null,
+                tint = if (isActive) SurfNeonLime else Color.White,
+                modifier = Modifier.size(11.dp),
+            )
+            else -> {
+                val letter = (tab.title.ifBlank { host }).take(1).uppercase()
+                val textTint = if (host.contains("wikipedia")) Color(0xFF101410) else Color.White
+                Text(
+                    text = letter,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = textTint,
+                )
+            }
         }
     }
 }

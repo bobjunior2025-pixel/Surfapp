@@ -12,16 +12,24 @@ import java.nio.charset.StandardCharsets
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
 
     private val storage = BrowserStorage(application.applicationContext)
-
-    private val initialTab = BrowserTab(
-        isDesktopMode = storage.loadSettings().desktopModeDefault,
-    )
+    private val initialSettings = storage.loadSettings()
+    private val initialSessions = storage.loadSessions()
+    private val initialTabs = DefaultSessions.seedTabs().map {
+        it.copy(isDesktopMode = initialSettings.desktopModeDefault)
+    }
+    private val initialSessionId = initialSessions.firstOrNull { it.id == DEFAULT_SESSION_WORK_ID }?.id
+        ?: initialSessions.first().id
+    private val initialTabId = initialTabs.firstOrNull { it.sessionId == initialSessionId }?.id
+        ?: initialTabs.first().id
 
     private val _uiState = MutableStateFlow(
         BrowserUiState(
-            tabs = listOf(initialTab),
-            activeTabId = initialTab.id,
-            settings = storage.loadSettings(),
+            sessions = initialSessions,
+            activeSessionId = initialSessionId,
+            tabs = initialTabs,
+            activeTabId = initialTabId,
+            appScreenMode = AppScreenMode.BROWSER,
+            settings = initialSettings,
             bookmarks = storage.loadBookmarks(),
             history = storage.loadHistory(),
         )
@@ -36,13 +44,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun currentSettingsSnapshot(): BrowserSettings = settingsSnapshot
 
-    fun navigateToInput(rawInput: String, targetTabId: String = _uiState.value.activeTab.id) {
+    // --- Navegação e abas ---
+
+    fun navigateToInput(
+        rawInput: String,
+        targetTabId: String = _uiState.value.focusedTab.id,
+    ) {
         val resolved = UrlUtils.resolveInput(rawInput, _uiState.value.settings.searchEngine)
         if (resolved.isEmpty()) return
         navigateToUrl(resolved, targetTabId)
     }
 
-    fun searchOnGoogleInNewTab(rawQuery: String, isPrivate: Boolean = _uiState.value.activeTab.isPrivate) {
+    fun searchOnGoogleInNewTab(
+        rawQuery: String,
+        isPrivate: Boolean = _uiState.value.focusedTab.isPrivate,
+    ) {
         val trimmed = rawQuery.trim()
         if (trimmed.isEmpty()) return
         val encoded = URLEncoder.encode(trimmed, StandardCharsets.UTF_8.name())
@@ -50,8 +66,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         addTab(url = searchUrl, isPrivate = isPrivate, select = true)
     }
 
-    fun navigateToUrl(url: String, targetTabId: String = _uiState.value.activeTab.id) {
+    fun navigateToUrl(
+        url: String,
+        targetTabId: String = _uiState.value.focusedTab.id,
+    ) {
         _uiState.update { state ->
+            val targetTab = state.tabs.firstOrNull { it.id == targetTabId }
             val updatedTabs = state.tabs.map { tab ->
                 if (tab.id == targetTabId) {
                     tab.copy(
@@ -66,10 +86,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     tab
                 }
             }
+            val nextSessionId = targetTab?.sessionId ?: state.activeSessionId
             state.copy(
                 tabs = updatedTabs,
-                activeTabId = targetTabId,
+                activeSessionId = nextSessionId,
+                activeTabId = if (state.splitState.isEnabled) state.activeTabId else targetTabId,
+                appScreenMode = AppScreenMode.BROWSER,
+                isCommandSearchOpen = false,
+                commandQuery = "",
                 pendingUrl = url,
+                pendingTargetTabId = targetTabId,
                 navigationRequestId = state.navigationRequestId + 1L,
                 activeSheet = BrowserSheet.NONE,
             )
@@ -77,11 +103,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun consumePendingUrl() {
-        _uiState.update { it.copy(pendingUrl = null) }
+        _uiState.update { it.copy(pendingUrl = null, pendingTargetTabId = null) }
     }
 
     fun goHome() {
-        val tabId = _uiState.value.activeTab.id
+        val tabId = _uiState.value.focusedTab.id
         _uiState.update { state ->
             state.copy(
                 tabs = state.tabs.map { tab ->
@@ -100,13 +126,220 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         tab
                     }
                 },
+                appScreenMode = AppScreenMode.BROWSER,
                 findState = FindInPageState(),
             )
         }
     }
 
-    fun addTab(url: String = "", isPrivate: Boolean = false, select: Boolean = true): String {
+    fun setAppScreenMode(mode: AppScreenMode) {
+        _uiState.update {
+            it.copy(
+                appScreenMode = mode,
+                isCommandSearchOpen = false,
+                activeSheet = BrowserSheet.NONE,
+            )
+        }
+    }
+
+    // --- Sessões de trabalho (Workspaces) ---
+
+    fun selectSession(sessionId: String, openBrowser: Boolean = true) {
+        _uiState.update { state ->
+            if (state.sessions.none { it.id == sessionId }) return@update state
+            val tabsInSession = state.tabs.filter { it.sessionId == sessionId }
+            val nextTabs = if (tabsInSession.isEmpty()) {
+                state.tabs + BrowserTab(
+                    sessionId = sessionId,
+                    isDesktopMode = state.settings.desktopModeDefault,
+                )
+            } else {
+                state.tabs
+            }
+            val nextActiveTab = nextTabs.first { it.sessionId == sessionId }
+            state.copy(
+                sessions = state.sessions,
+                activeSessionId = sessionId,
+                tabs = nextTabs,
+                activeTabId = nextActiveTab.id,
+                splitState = state.splitState.copy(isEnabled = false),
+                appScreenMode = if (openBrowser) AppScreenMode.BROWSER else state.appScreenMode,
+                isCommandSearchOpen = false,
+                activeSheet = BrowserSheet.NONE,
+            )
+        }
+    }
+
+    fun createSession(name: String, category: SessionCategory, colorHex: Long) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        val session = BrowserSession(
+            name = cleanName,
+            category = category,
+            colorHex = colorHex,
+        )
+        val firstTab = BrowserTab(
+            sessionId = session.id,
+            isDesktopMode = _uiState.value.settings.desktopModeDefault,
+        )
+        var savedSessions: List<BrowserSession> = emptyList()
+        _uiState.update { state ->
+            savedSessions = state.sessions + session
+            state.copy(
+                sessions = savedSessions,
+                activeSessionId = session.id,
+                tabs = state.tabs + firstTab,
+                activeTabId = firstTab.id,
+                activeSheet = BrowserSheet.NONE,
+                statusMessage = "Sessão \"$cleanName\" criada.",
+                statusMessageId = state.statusMessageId + 1L,
+            )
+        }
+        storage.saveSessions(savedSessions)
+    }
+
+    fun deleteSession(sessionId: String): List<String> {
+        val state = _uiState.value
+        if (state.sessions.size <= 1) return emptyList()
+        val removedTabIds = state.tabs.filter { it.sessionId == sessionId }.map { it.id }
+        var savedSessions: List<BrowserSession> = emptyList()
+        _uiState.update { current ->
+            val remainingSessions = current.sessions.filterNot { it.id == sessionId }
+            savedSessions = remainingSessions
+            val remainingTabs = current.tabs.filterNot { it.sessionId == sessionId }
+            val nextSessionId = if (current.activeSessionId == sessionId) {
+                remainingSessions.first().id
+            } else {
+                current.activeSessionId
+            }
+            val nextActiveTabId = remainingTabs.firstOrNull { it.sessionId == nextSessionId }?.id
+                ?: remainingTabs.first().id
+            current.copy(
+                sessions = remainingSessions,
+                activeSessionId = nextSessionId,
+                tabs = remainingTabs,
+                activeTabId = nextActiveTabId,
+                splitState = current.splitState.copy(isEnabled = false),
+            )
+        }
+        storage.saveSessions(savedSessions)
+        return removedTabIds
+    }
+
+    // --- Tela dividida (Split Screen) ---
+
+    fun toggleSplitScreen() {
+        _uiState.update { state ->
+            if (state.splitState.isEnabled) {
+                return@update state.copy(
+                    splitState = SplitScreenState(isEnabled = false),
+                    appScreenMode = AppScreenMode.BROWSER,
+                )
+            }
+
+            val leftTab = state.activeTab
+            val candidateRight = state.sessionTabs.firstOrNull { it.id != leftTab.id }
+            val updatedTabs = if (candidateRight == null) {
+                val created = BrowserTab(
+                    sessionId = state.activeSessionId,
+                    url = "https://www.google.com/?hl=pt-BR",
+                    title = "Google",
+                    isDesktopMode = state.settings.desktopModeDefault,
+                )
+                state.tabs + created
+            } else {
+                state.tabs
+            }
+            val rightTabId = candidateRight?.id ?: updatedTabs.last().id
+
+            state.copy(
+                tabs = updatedTabs,
+                appScreenMode = AppScreenMode.BROWSER,
+                splitState = SplitScreenState(
+                    isEnabled = true,
+                    leftTabId = leftTab.id,
+                    rightTabId = rightTabId,
+                    focusedPane = ActiveSplitPane.LEFT,
+                    splitRatio = 0.5f,
+                ),
+            )
+        }
+    }
+
+    fun focusSplitPane(pane: ActiveSplitPane) {
+        _uiState.update { state ->
+            val targetId = if (pane == ActiveSplitPane.LEFT) {
+                state.splitState.leftTabId
+            } else {
+                state.splitState.rightTabId
+            }
+            state.copy(
+                splitState = state.splitState.copy(focusedPane = pane),
+                activeTabId = targetId ?: state.activeTabId,
+            )
+        }
+    }
+
+    fun updateSplitRatio(deltaFraction: Float) {
+        _uiState.update { state ->
+            val nextRatio = (state.splitState.splitRatio + deltaFraction).coerceIn(0.28f, 0.72f)
+            state.copy(splitState = state.splitState.copy(splitRatio = nextRatio))
+        }
+    }
+
+    fun swapSplitPanes() {
+        _uiState.update { state ->
+            val split = state.splitState
+            if (!split.isEnabled) return@update state
+            state.copy(
+                splitState = split.copy(
+                    leftTabId = split.rightTabId,
+                    rightTabId = split.leftTabId,
+                )
+            )
+        }
+    }
+
+    // --- Busca única de comandos ---
+
+    fun openCommandSearch() {
+        _uiState.update {
+            it.copy(
+                isCommandSearchOpen = true,
+                commandQuery = "",
+                commandFilter = CommandFilter.ALL,
+                activeSheet = BrowserSheet.NONE,
+            )
+        }
+    }
+
+    fun closeCommandSearch() {
+        _uiState.update {
+            it.copy(
+                isCommandSearchOpen = false,
+                commandQuery = "",
+            )
+        }
+    }
+
+    fun updateCommandQuery(query: String) {
+        _uiState.update { it.copy(commandQuery = query) }
+    }
+
+    fun updateCommandFilter(filter: CommandFilter) {
+        _uiState.update { it.copy(commandFilter = filter) }
+    }
+
+    // --- Abas ---
+
+    fun addTab(
+        url: String = "",
+        isPrivate: Boolean = false,
+        select: Boolean = true,
+        sessionId: String = _uiState.value.activeSessionId,
+    ): String {
         val newTab = BrowserTab(
+            sessionId = sessionId,
             url = url,
             title = if (url.isNotBlank()) UrlUtils.formatAddressLabel(url) else "",
             isPrivate = isPrivate,
@@ -115,10 +348,24 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             progress = if (url.isNotBlank()) 8 else 0,
         )
         _uiState.update { state ->
+            val nextSplit = if (select && state.splitState.isEnabled) {
+                if (state.splitState.focusedPane == ActiveSplitPane.RIGHT) {
+                    state.splitState.copy(rightTabId = newTab.id)
+                } else {
+                    state.splitState.copy(leftTabId = newTab.id)
+                }
+            } else {
+                state.splitState
+            }
             state.copy(
                 tabs = state.tabs + newTab,
+                activeSessionId = if (select) sessionId else state.activeSessionId,
                 activeTabId = if (select) newTab.id else state.activeTabId,
+                splitState = nextSplit,
+                appScreenMode = if (select) AppScreenMode.BROWSER else state.appScreenMode,
+                isCommandSearchOpen = if (select) false else state.isCommandSearchOpen,
                 pendingUrl = if (select && url.isNotBlank()) url else state.pendingUrl,
+                pendingTargetTabId = if (select && url.isNotBlank()) newTab.id else state.pendingTargetTabId,
                 navigationRequestId = if (select && url.isNotBlank()) {
                     state.navigationRequestId + 1L
                 } else {
@@ -133,9 +380,22 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectTab(tabId: String) {
         _uiState.update { state ->
-            if (state.tabs.none { it.id == tabId }) return@update state
+            val target = state.tabs.firstOrNull { it.id == tabId } ?: return@update state
+            val nextSplit = if (state.splitState.isEnabled) {
+                if (state.splitState.focusedPane == ActiveSplitPane.RIGHT) {
+                    state.splitState.copy(rightTabId = tabId)
+                } else {
+                    state.splitState.copy(leftTabId = tabId)
+                }
+            } else {
+                state.splitState
+            }
             state.copy(
+                activeSessionId = target.sessionId,
                 activeTabId = tabId,
+                splitState = nextSplit,
+                appScreenMode = AppScreenMode.BROWSER,
+                isCommandSearchOpen = false,
                 activeSheet = BrowserSheet.NONE,
                 findState = FindInPageState(),
             )
@@ -144,60 +404,73 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun duplicateTab(tabId: String) {
         val source = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
-        addTab(url = source.url, isPrivate = source.isPrivate, select = true)
+        addTab(
+            url = source.url,
+            isPrivate = source.isPrivate,
+            select = true,
+            sessionId = source.sessionId,
+        )
     }
 
     fun closeTab(tabId: String): String? {
         var removedId: String? = null
         _uiState.update { state ->
-            if (state.tabs.size <= 1) {
-                removedId = tabId
-                val replacement = BrowserTab(isDesktopMode = state.settings.desktopModeDefault)
+            val target = state.tabs.firstOrNull { it.id == tabId } ?: return@update state
+            val sessionTabs = state.tabs.filter { it.sessionId == target.sessionId }
+            removedId = tabId
+
+            if (sessionTabs.size <= 1) {
+                val replacement = BrowserTab(
+                    sessionId = target.sessionId,
+                    isDesktopMode = state.settings.desktopModeDefault,
+                )
+                val updated = state.tabs.map { if (it.id == tabId) replacement else it }
                 return@update state.copy(
-                    tabs = listOf(replacement),
-                    activeTabId = replacement.id,
+                    tabs = updated,
+                    activeTabId = if (state.activeTabId == tabId) replacement.id else state.activeTabId,
+                    splitState = state.splitState.copy(isEnabled = false),
                     findState = FindInPageState(),
                 )
             }
 
-            val index = state.tabs.indexOfFirst { it.id == tabId }
-            if (index == -1) return@update state
-            removedId = tabId
-            val remaining = state.tabs.filterNot { it.id == tabId }
+            val index = sessionTabs.indexOfFirst { it.id == tabId }
+            val remainingAll = state.tabs.filterNot { it.id == tabId }
+            val remainingInSession = sessionTabs.filterNot { it.id == tabId }
             val nextActiveId = if (state.activeTabId == tabId) {
-                remaining[index.coerceAtMost(remaining.lastIndex)].id
+                remainingInSession[index.coerceAtMost(remainingInSession.lastIndex)].id
             } else {
                 state.activeTabId
             }
+            val nextSplit = if (state.splitState.isEnabled &&
+                (state.splitState.leftTabId == tabId || state.splitState.rightTabId == tabId)
+            ) {
+                state.splitState.copy(isEnabled = false)
+            } else {
+                state.splitState
+            }
             state.copy(
-                tabs = remaining,
+                tabs = remainingAll,
                 activeTabId = nextActiveId,
+                splitState = nextSplit,
                 findState = if (state.activeTabId == tabId) FindInPageState() else state.findState,
             )
         }
         return removedId
     }
 
-    fun closeOtherTabs(keepTabId: String): List<String> {
-        val removed = _uiState.value.tabs.filterNot { it.id == keepTabId }.map { it.id }
+    fun closeAllTabsInActiveSession(): List<String> {
+        val currentSessionId = _uiState.value.activeSessionId
+        val removed = _uiState.value.tabs.filter { it.sessionId == currentSessionId }.map { it.id }
+        val freshTab = BrowserTab(
+            sessionId = currentSessionId,
+            isDesktopMode = _uiState.value.settings.desktopModeDefault,
+        )
         _uiState.update { state ->
-            val keep = state.tabs.firstOrNull { it.id == keepTabId } ?: return@update state
+            val keptOtherSessions = state.tabs.filterNot { it.sessionId == currentSessionId }
             state.copy(
-                tabs = listOf(keep),
-                activeTabId = keep.id,
-                activeSheet = BrowserSheet.NONE,
-            )
-        }
-        return removed
-    }
-
-    fun closeAllTabs(): List<String> {
-        val removed = _uiState.value.tabs.map { it.id }
-        val freshTab = BrowserTab(isDesktopMode = _uiState.value.settings.desktopModeDefault)
-        _uiState.update { state ->
-            state.copy(
-                tabs = listOf(freshTab),
+                tabs = keptOtherSessions + freshTab,
                 activeTabId = freshTab.id,
+                splitState = state.splitState.copy(isEnabled = false),
                 activeSheet = BrowserSheet.NONE,
                 findState = FindInPageState(),
             )
@@ -217,6 +490,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun consumePendingAction() {
         _uiState.update { it.copy(pendingAction = null) }
     }
+
+    // --- Callbacks WebView ---
 
     fun onPageStarted(tabId: String, url: String, canGoBack: Boolean, canGoForward: Boolean) {
         _uiState.update { state ->
@@ -276,7 +551,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             ) {
                 shouldSaveHistory = true
                 val filtered = state.history.filterNot { it.url == url }
-                (listOf(HistoryItem(url = url, title = cleanTitle)) + filtered).take(120)
+                (listOf(HistoryItem(url = url, title = cleanTitle)) + filtered).take(200)
             } else {
                 state.history
             }
@@ -366,8 +641,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // --- Importar e exportar ---
+
+    fun importFromZipBytes(zipBytes: ByteArray) {
+        val parsed = BrowserDataImporter.parseZipBytes(zipBytes)
+        applyImportedData(parsed)
+    }
+
     fun importFromContent(rawContent: String, importPlainLinksAsHistory: Boolean = false) {
         val parsed = BrowserDataImporter.parse(rawContent, importPlainLinksAsHistory)
+        applyImportedData(parsed)
+    }
+
+    private fun applyImportedData(parsed: ImportedBrowserData) {
         if (parsed.totalCount == 0) {
             _uiState.update { state ->
                 val msg = "Nenhum favorito ou histórico válido foi encontrado."
@@ -432,8 +718,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(lastImportSummary = null) }
     }
 
+    // --- Configurações e bloqueador ---
+
     fun toggleCurrentSiteAllowlist() {
-        val host = UrlUtils.extractHost(_uiState.value.activeTab.url)
+        val host = UrlUtils.extractHost(_uiState.value.focusedTab.url)
         if (host.isEmpty()) return
         updateSettings { settings ->
             val next = if (settings.allowedHosts.contains(host)) {
@@ -478,13 +766,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         updateSettings { it.copy(desktopModeDefault = enabled) }
     }
 
+    fun toggleShowBookmarksBar(enabled: Boolean) {
+        updateSettings { it.copy(showBookmarksBar = enabled) }
+    }
+
     fun toggleDesktopModeForActiveTab() {
-        val active = _uiState.value.activeTab
-        val next = !active.isDesktopMode
+        val focused = _uiState.value.focusedTab
+        val next = !focused.isDesktopMode
         _uiState.update { state ->
             state.copy(
                 tabs = state.tabs.map { tab ->
-                    if (tab.id == active.id) tab.copy(isDesktopMode = next) else tab
+                    if (tab.id == focused.id) tab.copy(isDesktopMode = next) else tab
                 }
             )
         }
@@ -492,7 +784,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleBookmarkForCurrentTab(addedMessage: String, removedMessage: String) {
-        val tab = _uiState.value.activeTab
+        val tab = _uiState.value.focusedTab
         if (tab.url.isBlank()) return
         val existing = _uiState.value.bookmarks.any { it.url == tab.url }
         val next = if (existing) {

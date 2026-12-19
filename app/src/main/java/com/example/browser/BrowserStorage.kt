@@ -16,6 +16,7 @@ class BrowserStorage(context: Context) {
             popupBlockerEnabled = prefs.getBoolean(KEY_POPUP_BLOCKER, true),
             javaScriptEnabled = prefs.getBoolean(KEY_JS_ENABLED, true),
             desktopModeDefault = prefs.getBoolean(KEY_DESKTOP_DEFAULT, false),
+            showBookmarksBar = prefs.getBoolean(KEY_SHOW_BOOKMARKS_BAR, true),
             searchEngine = SearchEngine.fromId(prefs.getString(KEY_SEARCH_ENGINE, null)),
             themeMode = ThemeMode.fromId(prefs.getString(KEY_THEME_MODE, null)),
             allowedHosts = allowedSet,
@@ -30,11 +31,53 @@ class BrowserStorage(context: Context) {
             .putBoolean(KEY_POPUP_BLOCKER, settings.popupBlockerEnabled)
             .putBoolean(KEY_JS_ENABLED, settings.javaScriptEnabled)
             .putBoolean(KEY_DESKTOP_DEFAULT, settings.desktopModeDefault)
+            .putBoolean(KEY_SHOW_BOOKMARKS_BAR, settings.showBookmarksBar)
             .putString(KEY_SEARCH_ENGINE, settings.searchEngine.id)
             .putString(KEY_THEME_MODE, settings.themeMode.id)
             .putStringSet(KEY_ALLOWED_HOSTS, settings.allowedHosts)
             .putLong(KEY_TOTAL_BLOCKED, settings.totalBlockedAllTime)
             .apply()
+    }
+
+    fun loadSessions(): List<BrowserSession> {
+        val raw = prefs.getString(KEY_SESSIONS, null) ?: return DefaultSessions.list
+        return try {
+            val array = JSONArray(raw)
+            val parsed = buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optString("id")
+                    val name = obj.optString("name")
+                    if (id.isNotBlank() && name.isNotBlank()) {
+                        add(
+                            BrowserSession(
+                                id = id,
+                                name = name,
+                                category = SessionCategory.fromId(obj.optString("category")),
+                                colorHex = obj.optLong("colorHex", 0xFF7AF527L),
+                            )
+                        )
+                    }
+                }
+            }
+            parsed.ifEmpty { DefaultSessions.list }
+        } catch (_: Exception) {
+            DefaultSessions.list
+        }
+    }
+
+    fun saveSessions(sessions: List<BrowserSession>) {
+        val array = JSONArray()
+        sessions.forEach { s ->
+            array.put(
+                JSONObject()
+                    .put("id", s.id)
+                    .put("name", s.name)
+                    .put("category", s.category.id)
+                    .put("colorHex", s.colorHex)
+            )
+        }
+        prefs.edit().putString(KEY_SESSIONS, array.toString()).apply()
     }
 
     fun loadBookmarks(): List<BookmarkItem> {
@@ -118,12 +161,14 @@ class BrowserStorage(context: Context) {
         private const val KEY_POPUP_BLOCKER = "popup_blocker"
         private const val KEY_JS_ENABLED = "js_enabled"
         private const val KEY_DESKTOP_DEFAULT = "desktop_default"
+        private const val KEY_SHOW_BOOKMARKS_BAR = "show_bookmarks_bar"
         private const val KEY_SEARCH_ENGINE = "search_engine"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_ALLOWED_HOSTS = "allowed_hosts"
         private const val KEY_TOTAL_BLOCKED = "total_blocked"
+        private const val KEY_SESSIONS = "sessions"
         private const val KEY_BOOKMARKS = "bookmarks"
         private const val KEY_HISTORY = "history"
-        private const val MAX_HISTORY_ITEMS = 120
+        private const val MAX_HISTORY_ITEMS = 200
     }
 }

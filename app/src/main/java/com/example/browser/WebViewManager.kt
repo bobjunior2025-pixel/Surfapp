@@ -28,9 +28,16 @@ import org.json.JSONTokener
 private const val MENU_ID_SEARCH_GOOGLE_NEW_TAB = 900101
 private const val MENU_ID_SEARCH_GOOGLE_CURRENT_TAB = 900102
 
+data class LongPressedLink(
+    val url: String,
+    val title: String,
+)
+
 /**
- * Custom WebView that injects Portuguese Google Search actions into the native text-selection
- * floating menu ("Pesquisar em nova aba" & "Pesquisar no Google").
+ * Custom WebView that:
+ * 1) Keeps "Nova aba" / "Pesquisar no Google" right inside the native floating text-selection menu,
+ *    reading window.getSelection() BEFORE calling mode.finish() so selection is never lost.
+ * 2) Properly supports opening links in a new tab via long-press context menu (including image-links).
  */
 @SuppressLint("ViewConstructor")
 class PaperSurfWebView(
@@ -58,7 +65,7 @@ class PaperSurfWebView(
                 MENU_ID_SEARCH_GOOGLE_NEW_TAB,
                 0,
                 "Pesquisar em nova aba",
-            ).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+            ).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         }
         if (menu.findItem(MENU_ID_SEARCH_GOOGLE_CURRENT_TAB) == null) {
             menu.add(
@@ -66,7 +73,7 @@ class PaperSurfWebView(
                 MENU_ID_SEARCH_GOOGLE_CURRENT_TAB,
                 1,
                 "Pesquisar no Google",
-            ).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+            ).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
         }
     }
 
@@ -78,13 +85,19 @@ class PaperSurfWebView(
         }
         if (searchAction == null) return false
 
-        evaluateJavascript("(function(){return window.getSelection().toString();})();") { raw ->
+        // IMPORTANT: Do NOT call mode.finish() before evaluateJavascript returns!
+        // Finishing ActionMode clears window.getSelection() immediately in Chromium.
+        evaluateJavascript(
+            "(function(){ var s = window.getSelection ? window.getSelection().toString() : ''; return s || ''; })();"
+        ) { raw ->
             val selected = decodeJsString(raw).trim()
-            if (selected.isNotEmpty()) {
-                searchAction(selected)
+            post {
+                if (selected.isNotEmpty()) {
+                    searchAction(selected)
+                }
+                mode.finish()
             }
         }
-        mode.finish()
         return true
     }
 
@@ -170,6 +183,7 @@ data class WebViewCallbacks(
     val onHistoryChanged: (tabId: String, canGoBack: Boolean, canGoForward: Boolean) -> Unit,
     val onAdBlocked: (tabId: String, blockedHost: String) -> Unit,
     val onOpenNewTab: (url: String, isPrivate: Boolean) -> Unit,
+    val onLinkLongPressed: (link: LongPressedLink) -> Unit,
     val onSearchSelectionInNewTab: (query: String, isPrivate: Boolean) -> Unit,
     val onSearchSelectionInCurrentTab: (query: String, tabId: String) -> Unit,
     val onDownloadRequested: (fileName: String, url: String) -> Unit,
@@ -278,7 +292,41 @@ class WebViewManager(
                 }
             }
 
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+            // Persist Google account sign-in cookies smoothly across restarts
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.setAcceptCookie(!tab.isPrivate)
+            cookieManager.setAcceptThirdPartyCookies(this, !tab.isPrivate)
+
+            // Long-press any link or image-link to open in new tab, background tab, private tab, or copy
+            setOnLongClickListener { view ->
+                val wv = view as? WebView ?: return@setOnLongClickListener false
+                val hit = wv.hitTestResult
+                when (hit.type) {
+                    WebView.HitTestResult.SRC_ANCHOR_TYPE,
+                    WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
+                    -> {
+                        val directUrl = hit.extra
+                        val hrefHandler = Handler(Looper.getMainLooper()) { msg ->
+                            val resolvedUrl = msg.data.getString("url")?.takeIf { it.isNotBlank() }
+                                ?: directUrl
+                            val resolvedTitle = msg.data.getString("title").orEmpty()
+                            if (!resolvedUrl.isNullOrBlank() && resolvedUrl.startsWith("http", ignoreCase = true)) {
+                                callbacks.onLinkLongPressed(
+                                    LongPressedLink(
+                                        url = resolvedUrl,
+                                        title = resolvedTitle.ifBlank { UrlUtils.formatAddressLabel(resolvedUrl) },
+                                    )
+                                )
+                            }
+                            true
+                        }
+                        val hrefMessage = Message.obtain(hrefHandler)
+                        wv.requestFocusNodeHref(hrefMessage)
+                        true
+                    }
+                    else -> false
+                }
+            }
 
             setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
                 callbacks.onFindResult(activeMatchOrdinal, numberOfMatches)
@@ -378,6 +426,9 @@ class WebViewManager(
                         view?.canGoForward() == true,
                     )
                     injectCosmeticFilterIfEnabled(view, safeUrl)
+                    if (!tab.isPrivate) {
+                        CookieManager.getInstance().flush()
+                    }
                 }
 
                 override fun doUpdateVisitedHistory(
@@ -432,41 +483,57 @@ class WebViewManager(
                         return false
                     }
 
-                    val hitResult = view?.hitTestResult
-                    val targetUrl = hitResult?.extra
-                    if (!targetUrl.isNullOrBlank() && targetUrl.startsWith("http")) {
+                    // Helper to open URL safely with AdBlock check
+                    fun openTargetIfAllowed(targetUrl: String) {
+                        if (!targetUrl.startsWith("http", ignoreCase = true)) return
                         if (currentSettings.adBlockEnabled &&
                             AdBlocker.isHostBlocked(UrlUtils.extractHost(targetUrl))
                         ) {
                             callbacks.onAdBlocked(tab.id, AdBlocker.extractBlockedHost(targetUrl))
-                            return false
+                        } else {
+                            callbacks.onOpenNewTab(targetUrl, tab.isPrivate)
                         }
-                        callbacks.onOpenNewTab(targetUrl, tab.isPrivate)
+                    }
+
+                    // 1) Try direct HitTestResult first (fast path for anchor taps)
+                    val directExtra = view?.hitTestResult?.extra
+                    if (!directExtra.isNullOrBlank() && directExtra.startsWith("http", ignoreCase = true)) {
+                        openTargetIfAllowed(directExtra)
                         return true
                     }
 
+                    // 2) Transport WebView fallback — handles both shouldOverrideUrlLoading AND onPageStarted
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                    var handled = false
                     val tempWebView = WebView(context)
+                    tempWebView.settings.javaScriptEnabled = false
                     tempWebView.webViewClient = object : WebViewClient() {
+                        private fun dispatchOnce(popupUrl: String?) {
+                            if (handled || popupUrl.isNullOrBlank()) return
+                            if (popupUrl.startsWith("http", ignoreCase = true)) {
+                                handled = true
+                                mainHandler.post {
+                                    openTargetIfAllowed(popupUrl)
+                                    tempWebView.stopLoading()
+                                    tempWebView.destroy()
+                                }
+                            }
+                        }
+
                         override fun shouldOverrideUrlLoading(
                             wv: WebView?,
                             req: WebResourceRequest?,
                         ): Boolean {
-                            val popupUrl = req?.url?.toString()
-                            if (!popupUrl.isNullOrBlank()) {
-                                val blocked = currentSettings.adBlockEnabled &&
-                                    AdBlocker.isHostBlocked(UrlUtils.extractHost(popupUrl))
-                                if (blocked) {
-                                    callbacks.onAdBlocked(
-                                        tab.id,
-                                        AdBlocker.extractBlockedHost(popupUrl),
-                                    )
-                                } else {
-                                    callbacks.onOpenNewTab(popupUrl, tab.isPrivate)
-                                }
-                            }
-                            tempWebView.destroy()
+                            dispatchOnce(req?.url?.toString())
                             return true
+                        }
+
+                        override fun onPageStarted(
+                            wv: WebView?,
+                            url: String?,
+                            favicon: Bitmap?,
+                        ) {
+                            dispatchOnce(url)
                         }
                     }
                     transport.webView = tempWebView
