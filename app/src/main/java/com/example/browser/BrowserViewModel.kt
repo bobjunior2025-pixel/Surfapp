@@ -93,6 +93,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 activeTabId = if (state.splitState.isEnabled) state.activeTabId else targetTabId,
                 appScreenMode = AppScreenMode.BROWSER,
                 isCommandSearchOpen = false,
+                isChromeCollapsed = false,
                 commandQuery = "",
                 pendingUrl = url,
                 pendingTargetTabId = targetTabId,
@@ -127,6 +128,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     }
                 },
                 appScreenMode = AppScreenMode.BROWSER,
+                isChromeCollapsed = false,
                 findState = FindInPageState(),
             )
         }
@@ -137,6 +139,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             it.copy(
                 appScreenMode = mode,
                 isCommandSearchOpen = false,
+                isChromeCollapsed = false,
                 activeSheet = BrowserSheet.NONE,
             )
         }
@@ -165,6 +168,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 splitState = state.splitState.copy(isEnabled = false),
                 appScreenMode = if (openBrowser) AppScreenMode.BROWSER else state.appScreenMode,
                 isCommandSearchOpen = false,
+                isChromeCollapsed = false,
                 activeSheet = BrowserSheet.NONE,
             )
         }
@@ -255,6 +259,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             state.copy(
                 tabs = updatedTabs,
                 appScreenMode = AppScreenMode.BROWSER,
+                isChromeCollapsed = false,
                 splitState = SplitScreenState(
                     isEnabled = true,
                     leftTabId = leftTab.id,
@@ -306,6 +311,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update {
             it.copy(
                 isCommandSearchOpen = true,
+                isChromeCollapsed = false,
                 commandQuery = "",
                 commandFilter = CommandFilter.ALL,
                 activeSheet = BrowserSheet.NONE,
@@ -364,6 +370,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 splitState = nextSplit,
                 appScreenMode = if (select) AppScreenMode.BROWSER else state.appScreenMode,
                 isCommandSearchOpen = if (select) false else state.isCommandSearchOpen,
+                isChromeCollapsed = if (select) false else state.isChromeCollapsed,
                 pendingUrl = if (select && url.isNotBlank()) url else state.pendingUrl,
                 pendingTargetTabId = if (select && url.isNotBlank()) newTab.id else state.pendingTargetTabId,
                 navigationRequestId = if (select && url.isNotBlank()) {
@@ -396,6 +403,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 splitState = nextSplit,
                 appScreenMode = AppScreenMode.BROWSER,
                 isCommandSearchOpen = false,
+                isChromeCollapsed = false,
                 activeSheet = BrowserSheet.NONE,
                 findState = FindInPageState(),
             )
@@ -770,6 +778,35 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         updateSettings { it.copy(showBookmarksBar = enabled) }
     }
 
+    fun toggleBookmarksBarAlwaysVisible(enabled: Boolean) {
+        updateSettings { it.copy(bookmarksBarAlwaysVisible = enabled) }
+    }
+
+    fun toggleAutoHideBars(enabled: Boolean) {
+        updateSettings { it.copy(autoHideBarsOnScroll = enabled) }
+        if (!enabled) {
+            setChromeCollapsed(false)
+        }
+    }
+
+    fun toggleShowBottomBar(enabled: Boolean) {
+        updateSettings { it.copy(showBottomBar = enabled) }
+    }
+
+    fun setChromeCollapsed(collapsed: Boolean) {
+        _uiState.update { state ->
+            val shouldCollapse = collapsed &&
+                state.settings.autoHideBarsOnScroll &&
+                state.appScreenMode == AppScreenMode.BROWSER &&
+                !state.focusedTab.isHomePage &&
+                !state.splitState.isEnabled &&
+                !state.findState.isVisible &&
+                !state.isCommandSearchOpen
+            if (state.isChromeCollapsed == shouldCollapse) state
+            else state.copy(isChromeCollapsed = shouldCollapse)
+        }
+    }
+
     fun toggleDesktopModeForActiveTab() {
         val focused = _uiState.value.focusedTab
         val next = !focused.isDesktopMode
@@ -836,6 +873,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update {
             it.copy(
                 findState = it.findState.copy(isVisible = true),
+                isChromeCollapsed = false,
                 activeSheet = BrowserSheet.NONE,
             )
         }

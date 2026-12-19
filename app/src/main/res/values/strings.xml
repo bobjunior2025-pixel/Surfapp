@@ -92,4 +92,11 @@
     <string name="filter_history">Histórico</string>
     <string name="no_command_results">Nenhum resultado encontrado.</string>
     <string name="swap_panes">Inverter lados</string>
+    <string name="auto_hide_bars">Recolher barras ao rolar</string>
+    <string name="auto_hide_bars_desc">Oculta as abas e barras enquanto você lê a página.</string>
+    <string name="pin_bookmarks_on_sites">Fixar favoritos nos sites</string>
+    <string name="pin_bookmarks_on_sites_desc">Desativado: aparece só na nova aba.</string>
+    <string name="show_bottom_bar">Mostrar barra inferior</string>
+    <string name="show_bottom_bar_desc">Desativado: navegação pelo menu e gestos do sistema.</string>
+    <string name="show_bars_hint">Mostrar barras</string>
 </resources>

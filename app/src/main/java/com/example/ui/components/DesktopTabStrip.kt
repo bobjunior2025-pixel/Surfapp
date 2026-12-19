@@ -79,17 +79,17 @@ fun DesktopTabStrip(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(38.dp)
             .background(trayColor)
     ) {
         val isWide = maxWidth >= 600.dp
-        val tabWidth: Dp = if (isWide) 208.dp else 154.dp
+        val tabWidth: Dp = if (isWide) 216.dp else 156.dp
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .padding(start = 6.dp, top = 6.dp, end = 6.dp),
+                .padding(start = 6.dp, top = 4.dp, end = 4.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             LazyRow(
@@ -115,12 +115,15 @@ fun DesktopTabStrip(
                 }
             }
 
-            // Split screen toggle icon right in the tab bar (like Image 1 center phone)
-            IconButton(
-                onClick = onToggleSplitScreen,
+            // Compact Split-Screen toggle in the tab tray
+            Box(
                 modifier = Modifier
-                    .padding(bottom = 2.dp)
+                    .fillMaxHeight()
+                    .width(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onToggleSplitScreen)
                     .testTag("tabstrip_split_button"),
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Splitscreen,
@@ -130,15 +133,15 @@ fun DesktopTabStrip(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(17.dp),
                 )
             }
 
-            // Circular outlined "+" New Tab button (like Image 2)
+            // Compact circular outlined "+" New Tab button
             Box(
                 modifier = Modifier
-                    .padding(bottom = 2.dp)
-                    .size(48.dp)
+                    .fillMaxHeight()
+                    .width(36.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onNewTab)
                     .testTag("new_tab_button"),
@@ -153,14 +156,14 @@ fun DesktopTabStrip(
                     ),
                 ) {
                     Box(
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(26.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = stringResource(R.string.new_tab),
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
@@ -177,9 +180,9 @@ private fun DesktopTabItem(
     onSelect: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val tabShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+    val tabShape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
 
-    // Signature neon lime-green active tab with crisp dark ink (Image 2!)
+    // Signature neon lime-green active tab with crisp dark ink
     val bgColor = when {
         isActive && tab.isPrivate -> PrivateAccent
         isActive -> SurfNeonLime
@@ -200,7 +203,7 @@ private fun DesktopTabItem(
 
     Box(
         modifier = Modifier
-            .height(48.dp)
+            .height(34.dp)
             .width(tabWidth)
             .clip(tabShape)
             .background(bgColor)
@@ -211,19 +214,20 @@ private fun DesktopTabItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .padding(start = 10.dp),
+                .padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (tab.isLoading) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(15.dp),
-                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(13.dp),
+                    strokeWidth = 1.8.dp,
                     color = if (isActive) SurfInkOnNeon else MaterialTheme.colorScheme.primary,
                 )
             } else {
                 TabFaviconBadge(
                     tab = tab,
                     isActive = isActive,
+                    size = 15.dp,
                 )
             }
 
@@ -232,23 +236,27 @@ private fun DesktopTabItem(
             Text(
                 text = label,
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier.testTag("close_tab_button"),
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(30.dp)
+                    .clickable(onClick = onClose)
+                    .testTag("close_tab_button"),
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Close,
                     contentDescription = stringResource(R.string.close_tab),
                     tint = if (isActive) SurfInkOnNeon.copy(alpha = 0.85f)
                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(13.dp),
                 )
             }
         }

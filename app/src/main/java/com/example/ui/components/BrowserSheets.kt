@@ -1153,6 +1153,9 @@ fun SettingsSheet(
     onSelectSearchEngine: (SearchEngine) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleShowBookmarksBar: (Boolean) -> Unit,
+    onToggleBookmarksBarAlwaysVisible: (Boolean) -> Unit,
+    onToggleAutoHideBars: (Boolean) -> Unit,
+    onToggleShowBottomBar: (Boolean) -> Unit,
     onToggleDesktopDefault: (Boolean) -> Unit,
     onToggleJavaScript: (Boolean) -> Unit,
     onToggleAdBlock: (Boolean) -> Unit,
@@ -1254,10 +1257,32 @@ fun SettingsSheet(
             Spacer(modifier = Modifier.height(6.dp))
 
             SwitchRow(
+                title = stringResource(R.string.auto_hide_bars),
+                subtitle = stringResource(R.string.auto_hide_bars_desc),
+                checked = settings.autoHideBarsOnScroll,
+                onCheckedChange = onToggleAutoHideBars,
+                testTag = "settings_auto_hide_bars_switch",
+            )
+            SwitchRow(
+                title = stringResource(R.string.show_bottom_bar),
+                subtitle = stringResource(R.string.show_bottom_bar_desc),
+                checked = settings.showBottomBar,
+                onCheckedChange = onToggleShowBottomBar,
+                testTag = "settings_bottom_bar_switch",
+            )
+            SwitchRow(
                 title = stringResource(R.string.bookmarks_bar),
                 checked = settings.showBookmarksBar,
                 onCheckedChange = onToggleShowBookmarksBar,
                 testTag = "settings_bookmarks_bar_switch",
+            )
+            SwitchRow(
+                title = stringResource(R.string.pin_bookmarks_on_sites),
+                subtitle = stringResource(R.string.pin_bookmarks_on_sites_desc),
+                checked = settings.bookmarksBarAlwaysVisible,
+                enabled = settings.showBookmarksBar,
+                onCheckedChange = onToggleBookmarksBarAlwaysVisible,
+                testTag = "settings_bookmarks_always_switch",
             )
             SwitchRow(
                 title = stringResource(R.string.global_protection),
@@ -1348,6 +1373,7 @@ private fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
     enabled: Boolean = true,
+    subtitle: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -1357,16 +1383,28 @@ private fun SwitchRow(
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (enabled) {
-                MaterialTheme.colorScheme.onSurface
-            } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-            },
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                },
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (enabled) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    },
+                )
+            }
+        }
         Switch(
             checked = checked,
             enabled = enabled,

@@ -17,6 +17,9 @@ class BrowserStorage(context: Context) {
             javaScriptEnabled = prefs.getBoolean(KEY_JS_ENABLED, true),
             desktopModeDefault = prefs.getBoolean(KEY_DESKTOP_DEFAULT, false),
             showBookmarksBar = prefs.getBoolean(KEY_SHOW_BOOKMARKS_BAR, true),
+            bookmarksBarAlwaysVisible = prefs.getBoolean(KEY_BOOKMARKS_BAR_ALWAYS, false),
+            autoHideBarsOnScroll = prefs.getBoolean(KEY_AUTO_HIDE_BARS, true),
+            showBottomBar = prefs.getBoolean(KEY_SHOW_BOTTOM_BAR, true),
             searchEngine = SearchEngine.fromId(prefs.getString(KEY_SEARCH_ENGINE, null)),
             themeMode = ThemeMode.fromId(prefs.getString(KEY_THEME_MODE, null)),
             allowedHosts = allowedSet,
@@ -32,6 +35,9 @@ class BrowserStorage(context: Context) {
             .putBoolean(KEY_JS_ENABLED, settings.javaScriptEnabled)
             .putBoolean(KEY_DESKTOP_DEFAULT, settings.desktopModeDefault)
             .putBoolean(KEY_SHOW_BOOKMARKS_BAR, settings.showBookmarksBar)
+            .putBoolean(KEY_BOOKMARKS_BAR_ALWAYS, settings.bookmarksBarAlwaysVisible)
+            .putBoolean(KEY_AUTO_HIDE_BARS, settings.autoHideBarsOnScroll)
+            .putBoolean(KEY_SHOW_BOTTOM_BAR, settings.showBottomBar)
             .putString(KEY_SEARCH_ENGINE, settings.searchEngine.id)
             .putString(KEY_THEME_MODE, settings.themeMode.id)
             .putStringSet(KEY_ALLOWED_HOSTS, settings.allowedHosts)
@@ -162,6 +168,9 @@ class BrowserStorage(context: Context) {
         private const val KEY_JS_ENABLED = "js_enabled"
         private const val KEY_DESKTOP_DEFAULT = "desktop_default"
         private const val KEY_SHOW_BOOKMARKS_BAR = "show_bookmarks_bar"
+        private const val KEY_BOOKMARKS_BAR_ALWAYS = "bookmarks_bar_always_visible"
+        private const val KEY_AUTO_HIDE_BARS = "auto_hide_bars_on_scroll"
+        private const val KEY_SHOW_BOTTOM_BAR = "show_bottom_bar"
         private const val KEY_SEARCH_ENGINE = "search_engine"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_ALLOWED_HOSTS = "allowed_hosts"

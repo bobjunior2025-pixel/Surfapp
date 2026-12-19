@@ -69,6 +69,7 @@ fun AddressToolbar(
     onOpenUrl: (String) -> Unit,
     onOpenAllBookmarks: () -> Unit,
     modifier: Modifier = Modifier,
+    trailingMenuContent: (@Composable () -> Unit)? = null,
 ) {
     val surfaceColor = if (activeTab.isPrivate) {
         PrivateSurfaceDark
@@ -89,26 +90,26 @@ fun AddressToolbar(
             .fillMaxWidth()
             .background(surfaceColor)
     ) {
-        // Image 2 Address Bar: Lock • Domain • Shield • Refresh • Favorite Star
+        // Slim PC-style Address Bar: Lock • Domain • Shield • Refresh • Star • (optional Menu)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(fieldColor)
                     .border(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(12.dp),
                     )
                     .clickable(onClick = onOpenCommandSearch)
-                    .padding(start = 12.dp)
+                    .padding(start = 10.dp)
                     .testTag("omnibox_input"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -125,10 +126,10 @@ fun AddressToolbar(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                 )
 
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
 
                 Text(
                     text = if (activeTab.isHomePage) {
@@ -136,7 +137,7 @@ fun AddressToolbar(
                     } else {
                         UrlUtils.formatAddressLabel(activeTab.url)
                     },
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = if (activeTab.isHomePage) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
@@ -150,10 +151,10 @@ fun AddressToolbar(
                 // Live AdBlock Shield button inside the address bar
                 Box(
                     modifier = Modifier
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onOpenShield)
-                        .padding(horizontal = 8.dp)
+                        .padding(horizontal = 7.dp)
                         .testTag("adblock_shield_button"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -169,7 +170,7 @@ fun AddressToolbar(
                             } else {
                                 ShieldWarning
                             },
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(15.dp),
                         )
                         if (activeTab.blockedCount > 0 && isAdBlockActiveForPage) {
                             Text(
@@ -178,7 +179,7 @@ fun AddressToolbar(
                                 } else {
                                     activeTab.blockedCount.toString()
                                 },
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -187,9 +188,14 @@ fun AddressToolbar(
                 }
 
                 if (!activeTab.isHomePage) {
-                    IconButton(
-                        onClick = onReloadOrStop,
-                        modifier = Modifier.testTag("reload_button"),
+                    Box(
+                        modifier = Modifier
+                            .height(38.dp)
+                            .width(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onReloadOrStop)
+                            .testTag("reload_button"),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (activeTab.isLoading) {
@@ -201,16 +207,20 @@ fun AddressToolbar(
                                 if (activeTab.isLoading) R.string.stop else R.string.reload
                             ),
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(17.dp),
                         )
                     }
                 }
             }
 
-            IconButton(
-                onClick = onToggleBookmark,
-                enabled = !activeTab.isHomePage,
-                modifier = Modifier.testTag("toolbar_bookmark_button"),
+            Box(
+                modifier = Modifier
+                    .height(38.dp)
+                    .width(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = !activeTab.isHomePage, onClick = onToggleBookmark)
+                    .testTag("toolbar_bookmark_button"),
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = if (isBookmarked) {
@@ -219,10 +229,16 @@ fun AddressToolbar(
                         Icons.Outlined.BookmarkBorder
                     },
                     contentDescription = stringResource(R.string.bookmark),
-                    tint = if (isBookmarked) accentColor else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(22.dp),
+                    tint = when {
+                        activeTab.isHomePage -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                        isBookmarked -> accentColor
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                    modifier = Modifier.size(19.dp),
                 )
             }
+
+            trailingMenuContent?.invoke()
         }
 
         // Signature PC-style Bookmarks Bar right below address bar (Image 2!)
@@ -278,7 +294,7 @@ private fun BookmarksBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(34.dp)
             .padding(start = 6.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -89,48 +89,58 @@ fun BrowserBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(58.dp)
+                    .height(44.dp)
                     .padding(horizontal = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
-                    onClick = onBack,
-                    enabled = canGoBack || !isHomePage,
-                    modifier = Modifier.testTag("bottom_back_button"),
+                Box(
+                    modifier = Modifier
+                        .size(width = 44.dp, height = 40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = canGoBack || !isHomePage, onClick = onBack)
+                        .testTag("bottom_back_button"),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = stringResource(R.string.back),
-                        modifier = Modifier.size(22.dp),
+                        tint = if (canGoBack || !isHomePage) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
 
-                IconButton(
-                    onClick = onForward,
-                    enabled = canGoForward,
-                    modifier = Modifier.testTag("bottom_forward_button"),
+                Box(
+                    modifier = Modifier
+                        .size(width = 44.dp, height = 40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = canGoForward, onClick = onForward)
+                        .testTag("bottom_forward_button"),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                         contentDescription = stringResource(R.string.forward),
-                        modifier = Modifier.size(22.dp),
+                        tint = if (canGoForward) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
 
-                // Glowing Home / Sessions Hub button (matches Image 2!)
+                // Slim glowing Home / Sessions Hub button
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .size(width = 48.dp, height = 40.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onOpenSessions)
                         .testTag("bottom_home_button"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 44.dp, height = 34.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(width = 40.dp, height = 28.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -138,24 +148,24 @@ fun BrowserBottomBar(
                             imageVector = Icons.Rounded.Home,
                             contentDescription = stringResource(R.string.sessions),
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
 
-                // Split Screen Toggle (matches Image 1 center phone!)
+                // Split Screen Toggle
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(width = 44.dp, height = 40.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onToggleSplitScreen)
                         .testTag("bottom_split_screen_button"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 36.dp, height = 32.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(width = 32.dp, height = 26.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(
                                 if (isSplitScreenEnabled) {
                                     MaterialTheme.colorScheme.primary
@@ -173,35 +183,35 @@ fun BrowserBottomBar(
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             },
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
 
-                // Tab count badge (matches Image 2!)
+                // Tab count badge
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(width = 44.dp, height = 40.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onOpenTabOverview)
                         .testTag("tab_overview_button"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(7.dp),
+                        shape = RoundedCornerShape(6.dp),
                         color = Color.Transparent,
                         border = BorderStroke(
-                            width = 1.6.dp,
+                            width = 1.5.dp,
                             color = MaterialTheme.colorScheme.onSurface,
                         ),
                     ) {
                         Box(
-                            modifier = Modifier.size(23.dp),
+                            modifier = Modifier.size(20.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = if (tabCount > 99) "∞" else tabCount.toString(),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
@@ -211,14 +221,18 @@ fun BrowserBottomBar(
 
                 // More / Overflow Menu
                 Box {
-                    IconButton(
-                        onClick = { menuExpanded = true },
-                        modifier = Modifier.testTag("overflow_menu_button"),
+                    Box(
+                        modifier = Modifier
+                            .size(width = 44.dp, height = 40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { menuExpanded = true }
+                            .testTag("overflow_menu_button"),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
                             contentDescription = stringResource(R.string.menu),
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
 
@@ -366,7 +380,7 @@ private fun HubNavItem(
 }
 
 @Composable
-private fun PaperSurfOverflowMenu(
+fun PaperSurfOverflowMenu(
     expanded: Boolean,
     isHomePage: Boolean,
     isDesktopMode: Boolean,

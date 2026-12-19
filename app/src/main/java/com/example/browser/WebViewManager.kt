@@ -44,7 +44,62 @@ class PaperSurfWebView(
     context: Context,
     private val onSearchInNewTab: (String) -> Unit,
     private val onSearchInCurrentTab: (String) -> Unit,
+    private val onScrollCollapseChanged: (Boolean) -> Unit,
 ) : WebView(context) {
+
+    private var accumulatedDy = 0
+    private var lastReportedCollapsed = false
+    private var lastToggleTimestampMs = 0L
+
+    fun syncCollapsedState(collapsed: Boolean) {
+        if (lastReportedCollapsed != collapsed) {
+            lastReportedCollapsed = collapsed
+            accumulatedDy = 0
+            lastToggleTimestampMs = android.os.SystemClock.uptimeMillis()
+        }
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        val now = android.os.SystemClock.uptimeMillis()
+        val dy = t - oldt
+        if (dy == 0) return
+
+        // Always restore bars when user returns near the very top of the page.
+        if (t <= 28) {
+            accumulatedDy = 0
+            if (lastReportedCollapsed) {
+                lastReportedCollapsed = false
+                lastToggleTimestampMs = now
+                onScrollCollapseChanged(false)
+            }
+            return
+        }
+
+        // Brief cooldown avoids feedback loops while Compose animates the bars out/in.
+        if (now - lastToggleTimestampMs < 280L) {
+            accumulatedDy = 0
+            return
+        }
+
+        // Reset accumulation when direction reverses so reversal feels snappy.
+        if ((dy > 0 && accumulatedDy < 0) || (dy < 0 && accumulatedDy > 0)) {
+            accumulatedDy = 0
+        }
+        accumulatedDy += dy
+
+        if (accumulatedDy > 64 && t > 110 && !lastReportedCollapsed) {
+            lastReportedCollapsed = true
+            lastToggleTimestampMs = now
+            accumulatedDy = 0
+            onScrollCollapseChanged(true)
+        } else if (accumulatedDy < -44 && lastReportedCollapsed) {
+            lastReportedCollapsed = false
+            lastToggleTimestampMs = now
+            accumulatedDy = 0
+            onScrollCollapseChanged(false)
+        }
+    }
 
     override fun startActionMode(callback: ActionMode.Callback): ActionMode? {
         return super.startActionMode(wrapCallback(callback))
@@ -186,6 +241,7 @@ data class WebViewCallbacks(
     val onLinkLongPressed: (link: LongPressedLink) -> Unit,
     val onSearchSelectionInNewTab: (query: String, isPrivate: Boolean) -> Unit,
     val onSearchSelectionInCurrentTab: (query: String, tabId: String) -> Unit,
+    val onScrollCollapseChanged: (tabId: String, collapsed: Boolean) -> Unit,
     val onDownloadRequested: (fileName: String, url: String) -> Unit,
     val onFindResult: (activeOrdinal: Int, matchCount: Int) -> Unit,
     val onShowCustomView: (view: View, callback: WebChromeClient.CustomViewCallback) -> Unit,
@@ -250,6 +306,10 @@ class WebViewManager(
         wv.settings.javaScriptEnabled = enabled
     }
 
+    fun syncChromeCollapsed(tabId: String, collapsed: Boolean) {
+        (webViews[tabId] as? PaperSurfWebView)?.syncCollapsedState(collapsed)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView(tab: BrowserTab): WebView {
         val settingsSnapshot = callbacks.settingsProvider()
@@ -260,6 +320,11 @@ class WebViewManager(
             },
             onSearchInCurrentTab = { selected ->
                 callbacks.onSearchSelectionInCurrentTab(selected, tab.id)
+            },
+            onScrollCollapseChanged = { collapsed ->
+                if (callbacks.settingsProvider().autoHideBarsOnScroll) {
+                    callbacks.onScrollCollapseChanged(tab.id, collapsed)
+                }
             },
         ).apply {
             layoutParams = ViewGroup.LayoutParams(
