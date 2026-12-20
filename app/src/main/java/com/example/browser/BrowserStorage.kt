@@ -20,6 +20,7 @@ class BrowserStorage(context: Context) {
             bookmarksBarAlwaysVisible = prefs.getBoolean(KEY_BOOKMARKS_BAR_ALWAYS, false),
             autoHideBarsOnScroll = prefs.getBoolean(KEY_AUTO_HIDE_BARS, true),
             showBottomBar = prefs.getBoolean(KEY_SHOW_BOTTOM_BAR, true),
+            restoreLastSession = prefs.getBoolean(KEY_RESTORE_LAST_SESSION, true),
             searchEngine = SearchEngine.fromId(prefs.getString(KEY_SEARCH_ENGINE, null)),
             themeMode = ThemeMode.fromId(prefs.getString(KEY_THEME_MODE, null)),
             allowedHosts = allowedSet,
@@ -38,6 +39,7 @@ class BrowserStorage(context: Context) {
             .putBoolean(KEY_BOOKMARKS_BAR_ALWAYS, settings.bookmarksBarAlwaysVisible)
             .putBoolean(KEY_AUTO_HIDE_BARS, settings.autoHideBarsOnScroll)
             .putBoolean(KEY_SHOW_BOTTOM_BAR, settings.showBottomBar)
+            .putBoolean(KEY_RESTORE_LAST_SESSION, settings.restoreLastSession)
             .putString(KEY_SEARCH_ENGINE, settings.searchEngine.id)
             .putString(KEY_THEME_MODE, settings.themeMode.id)
             .putStringSet(KEY_ALLOWED_HOSTS, settings.allowedHosts)
@@ -257,6 +259,99 @@ class BrowserStorage(context: Context) {
         prefs.edit().putString(KEY_OFFLINE_PAGES, array.toString()).apply()
     }
 
+    fun saveOpenSession(
+        activeSessionId: String,
+        activeTabId: String,
+        tabs: List<BrowserTab>,
+    ) {
+        val publicTabs = tabs.filterNot { it.isPrivate }
+        val array = JSONArray()
+        publicTabs.forEach { tab ->
+            array.put(
+                JSONObject()
+                    .put("id", tab.id)
+                    .put("sessionId", tab.sessionId)
+                    .put("url", tab.url)
+                    .put("title", tab.title)
+                    .put("isDesktopMode", tab.isDesktopMode)
+            )
+        }
+        val safeActiveTabId = publicTabs.firstOrNull { it.id == activeTabId }?.id
+            ?: publicTabs.firstOrNull()?.id.orEmpty()
+        prefs.edit()
+            .putString(KEY_SAVED_OPEN_TABS, array.toString())
+            .putString(KEY_SAVED_ACTIVE_SESSION, activeSessionId)
+            .putString(KEY_SAVED_ACTIVE_TAB, safeActiveTabId)
+            .apply()
+    }
+
+    fun loadOpenSession(): SavedSessionSnapshot? {
+        val raw = prefs.getString(KEY_SAVED_OPEN_TABS, null) ?: return null
+        return try {
+            val array = JSONArray(raw)
+            val tabs = buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optString("id")
+                    val sessionId = obj.optString("sessionId")
+                    if (id.isNotBlank() && sessionId.isNotBlank()) {
+                        add(
+                            BrowserTab(
+                                id = id,
+                                sessionId = sessionId,
+                                url = obj.optString("url"),
+                                title = obj.optString("title"),
+                                isDesktopMode = obj.optBoolean("isDesktopMode", false),
+                            )
+                        )
+                    }
+                }
+            }
+            if (tabs.isEmpty()) return null
+            val activeSessionId = prefs.getString(KEY_SAVED_ACTIVE_SESSION, null)
+                ?.takeIf { it.isNotBlank() } ?: tabs.first().sessionId
+            val activeTabId = prefs.getString(KEY_SAVED_ACTIVE_TAB, null)
+                ?.takeIf { id -> tabs.any { it.id == id } } ?: tabs.first().id
+            SavedSessionSnapshot(
+                activeSessionId = activeSessionId,
+                activeTabId = activeTabId,
+                tabs = tabs,
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveLastPage(record: LastPageRecord?) {
+        if (record == null || record.url.isBlank()) {
+            prefs.edit().remove(KEY_LAST_PAGE).apply()
+            return
+        }
+        val obj = JSONObject()
+            .put("url", record.url)
+            .put("title", record.title)
+            .put("scrollY", record.scrollY.coerceAtLeast(0))
+            .put("savedAt", record.savedAt)
+        prefs.edit().putString(KEY_LAST_PAGE, obj.toString()).apply()
+    }
+
+    fun loadLastPage(): LastPageRecord? {
+        val raw = prefs.getString(KEY_LAST_PAGE, null) ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            val url = obj.optString("url")
+            if (url.isBlank()) return null
+            LastPageRecord(
+                url = url,
+                title = obj.optString("title").ifBlank { UrlUtils.formatAddressLabel(url) },
+                scrollY = obj.optInt("scrollY", 0).coerceAtLeast(0),
+                savedAt = obj.optLong("savedAt", System.currentTimeMillis()),
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     companion object {
         private const val PREFS_NAME = "papersurf_prefs"
         private const val KEY_ADBLOCK_ENABLED = "adblock_enabled"
@@ -268,6 +363,7 @@ class BrowserStorage(context: Context) {
         private const val KEY_BOOKMARKS_BAR_ALWAYS = "bookmarks_bar_always_visible"
         private const val KEY_AUTO_HIDE_BARS = "auto_hide_bars_on_scroll"
         private const val KEY_SHOW_BOTTOM_BAR = "show_bottom_bar"
+        private const val KEY_RESTORE_LAST_SESSION = "restore_last_session"
         private const val KEY_SEARCH_ENGINE = "search_engine"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_ALLOWED_HOSTS = "allowed_hosts"
@@ -277,6 +373,10 @@ class BrowserStorage(context: Context) {
         private const val KEY_HISTORY = "history"
         private const val KEY_DOWNLOADS = "downloads"
         private const val KEY_OFFLINE_PAGES = "offline_pages"
+        private const val KEY_SAVED_OPEN_TABS = "saved_open_tabs"
+        private const val KEY_SAVED_ACTIVE_SESSION = "saved_active_session"
+        private const val KEY_SAVED_ACTIVE_TAB = "saved_active_tab"
+        private const val KEY_LAST_PAGE = "last_page"
         private const val MAX_HISTORY_ITEMS = 200
         private const val MAX_DOWNLOAD_ITEMS = 100
         private const val MAX_OFFLINE_ITEMS = 100

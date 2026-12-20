@@ -27,6 +27,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -58,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.browser.BookmarkItem
 import com.example.browser.DefaultShortcuts
+import com.example.browser.LastPageRecord
 import com.example.browser.QuickShortcut
 import com.example.browser.SearchEngine
 import com.example.browser.UrlUtils
@@ -72,6 +75,9 @@ fun NewTabHomePage(
     totalBlockedAllTime: Long,
     searchEngine: SearchEngine,
     bookmarks: List<BookmarkItem>,
+    lastPage: LastPageRecord? = null,
+    onContinueLastPage: (LastPageRecord) -> Unit = {},
+    onDismissLastPage: () -> Unit = {},
     onSearch: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenShield: () -> Unit,
@@ -236,7 +242,81 @@ fun NewTabHomePage(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
+
+            if (!isPrivate && lastPage != null && lastPage.url.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(
+                            width = 1.dp,
+                            color = accentColor.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(16.dp),
+                        )
+                        .clickable { onContinueLastPage(lastPage) }
+                        .testTag("continue_last_page_card"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.continue_where_left_off),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = lastPage.title.ifBlank { UrlUtils.formatAddressLabel(lastPage.url) },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = UrlUtils.formatAddressLabel(lastPage.url),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = onDismissLastPage,
+                            modifier = Modifier.testTag("dismiss_last_page_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.dismiss),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(18.dp))
+            }
 
             // Quick Access Shortcuts
             Column(modifier = Modifier.fillMaxWidth()) {

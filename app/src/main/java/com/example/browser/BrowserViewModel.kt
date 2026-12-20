@@ -14,13 +14,38 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val storage = BrowserStorage(application.applicationContext)
     private val initialSettings = storage.loadSettings()
     private val initialSessions = storage.loadSessions()
-    private val initialTabs = DefaultSessions.seedTabs().map {
-        it.copy(isDesktopMode = initialSettings.desktopModeDefault)
+    private val savedSession = if (initialSettings.restoreLastSession) storage.loadOpenSession() else null
+    private val initialLastPage = storage.loadLastPage()
+    private val initialTabs = if (savedSession != null && savedSession.tabs.isNotEmpty()) {
+        val validSessionIds = initialSessions.map { it.id }.toHashSet()
+        val fallbackSession = initialSessions.first().id
+        savedSession.tabs.map { tab ->
+            if (validSessionIds.contains(tab.sessionId)) tab
+            else tab.copy(sessionId = fallbackSession)
+        }
+    } else {
+        DefaultSessions.seedTabs().map {
+            it.copy(isDesktopMode = initialSettings.desktopModeDefault)
+        }
     }
-    private val initialSessionId = initialSessions.firstOrNull { it.id == DEFAULT_SESSION_WORK_ID }?.id
+    private val initialSessionId = savedSession?.activeSessionId
+        ?.takeIf { id -> initialSessions.any { it.id == id } }
+        ?: initialSessions.firstOrNull { it.id == DEFAULT_SESSION_WORK_ID }?.id
         ?: initialSessions.first().id
-    private val initialTabId = initialTabs.firstOrNull { it.sessionId == initialSessionId }?.id
+    private val initialTabId = savedSession?.activeTabId
+        ?.takeIf { id -> initialTabs.any { it.id == id } }
+        ?: initialTabs.firstOrNull { it.sessionId == initialSessionId }?.id
         ?: initialTabs.first().id
+    private val initialPendingScroll: Pair<String, Int>? = if (
+        savedSession != null &&
+        initialLastPage != null &&
+        initialLastPage.scrollY > 0 &&
+        initialTabs.firstOrNull { it.id == initialTabId }?.url == initialLastPage.url
+    ) {
+        initialTabId to initialLastPage.scrollY
+    } else {
+        null
+    }
 
     private val _uiState = MutableStateFlow(
         BrowserUiState(
@@ -34,6 +59,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             history = storage.loadHistory(),
             downloads = storage.loadDownloads(),
             offlinePages = storage.loadOfflinePages(),
+            lastPage = initialLastPage,
+            pendingRestoreScroll = initialPendingScroll,
         )
     )
     val uiState: StateFlow<BrowserUiState> = _uiState.asStateFlow()
@@ -573,6 +600,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (shouldSaveHistory) {
             storage.saveHistory(updatedHistory)
         }
+        val currentState = _uiState.value
+        val activePublic = currentState.activeTab
+        if (!activePublic.isPrivate &&
+            activePublic.id == tabId &&
+            (url.startsWith("http", ignoreCase = true) || UrlUtils.isOfflineArchive(url))
+        ) {
+            val savedRecord = LastPageRecord(url = url, title = cleanTitle, scrollY = 0)
+            _uiState.update { it.copy(lastPage = savedRecord) }
+            storage.saveLastPage(savedRecord)
+        }
+        storage.saveOpenSession(currentState.activeSessionId, currentState.activeTabId, currentState.tabs)
     }
 
     fun onProgressChanged(tabId: String, progress: Int) {
@@ -1007,7 +1045,47 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun toggleRestoreLastSession(enabled: Boolean) {
+        updateSettings { it.copy(restoreLastSession = enabled) }
+    }
+
+    fun persistCurrentSession(activeScrollY: Int = 0) {
+        val state = _uiState.value
+        storage.saveOpenSession(state.activeSessionId, state.activeTabId, state.tabs)
+        val tab = state.focusedTab
+        if (!tab.isPrivate &&
+            (tab.url.startsWith("http", ignoreCase = true) || UrlUtils.isOfflineArchive(tab.url))
+        ) {
+            val record = LastPageRecord(
+                url = tab.url,
+                title = tab.title.ifBlank { UrlUtils.formatAddressLabel(tab.url) },
+                scrollY = activeScrollY.coerceAtLeast(0),
+                savedAt = System.currentTimeMillis(),
+            )
+            storage.saveLastPage(record)
+            _uiState.update { it.copy(lastPage = record) }
+        }
+    }
+
+    fun dismissLastPage() {
+        storage.saveLastPage(null)
+        _uiState.update { it.copy(lastPage = null) }
+    }
+
+    fun consumePendingRestoreScroll() {
+        _uiState.update { it.copy(pendingRestoreScroll = null) }
+    }
+
+    fun continueLastPage(record: LastPageRecord) {
+        val targetTabId = _uiState.value.focusedTab.id
+        navigateToUrl(record.url, targetTabId)
+        if (record.scrollY > 0) {
+            _uiState.update { it.copy(pendingRestoreScroll = targetTabId to record.scrollY) }
+        }
+    }
+
     override fun onCleared() {
+        persistCurrentSession(0)
         storage.saveSettings(settingsSnapshot)
         super.onCleared()
     }

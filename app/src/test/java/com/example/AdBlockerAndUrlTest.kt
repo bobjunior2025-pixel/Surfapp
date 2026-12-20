@@ -122,4 +122,42 @@ class AdBlockerAndUrlTest {
         )
         assertFalse(UrlUtils.isOfflineArchive("https://pt.wikipedia.org/wiki/Brasil"))
     }
+
+    @Test
+    fun `persists non-private open tabs and last page with scroll offset`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val storage = com.example.browser.BrowserStorage(context)
+
+        val tabs = listOf(
+            com.example.browser.BrowserTab(
+                id = "tab_pub_1",
+                sessionId = "session_trabalho",
+                url = "https://pt.wikipedia.org/wiki/Brasil",
+                title = "Brasil",
+            ),
+            com.example.browser.BrowserTab(
+                id = "tab_priv_1",
+                sessionId = "session_trabalho",
+                url = "https://segredo.exemplo.com",
+                title = "Privado",
+                isPrivate = true,
+            ),
+        )
+        storage.saveOpenSession("session_trabalho", "tab_pub_1", tabs)
+        val loaded = storage.loadOpenSession()
+        assertEquals(1, loaded?.tabs?.size)
+        assertEquals("https://pt.wikipedia.org/wiki/Brasil", loaded?.tabs?.first()?.url)
+        assertEquals("tab_pub_1", loaded?.activeTabId)
+
+        storage.saveLastPage(
+            com.example.browser.LastPageRecord(
+                url = "https://pt.wikipedia.org/wiki/Brasil",
+                title = "Brasil",
+                scrollY = 480,
+            )
+        )
+        val last = storage.loadLastPage()
+        assertEquals("https://pt.wikipedia.org/wiki/Brasil", last?.url)
+        assertEquals(480, last?.scrollY)
+    }
 }

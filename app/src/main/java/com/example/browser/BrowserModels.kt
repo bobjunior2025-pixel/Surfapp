@@ -142,6 +142,19 @@ data class OfflinePageRecord(
     val savedAt: Long = System.currentTimeMillis(),
 )
 
+data class LastPageRecord(
+    val url: String,
+    val title: String,
+    val scrollY: Int = 0,
+    val savedAt: Long = System.currentTimeMillis(),
+)
+
+data class SavedSessionSnapshot(
+    val activeSessionId: String,
+    val activeTabId: String,
+    val tabs: List<BrowserTab>,
+)
+
 data class QuickShortcut(
     val label: String,
     val url: String,
@@ -167,6 +180,7 @@ data class BrowserSettings(
     val bookmarksBarAlwaysVisible: Boolean = false,
     val autoHideBarsOnScroll: Boolean = true,
     val showBottomBar: Boolean = true,
+    val restoreLastSession: Boolean = true,
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val allowedHosts: Set<String> = emptySet(),
@@ -196,6 +210,8 @@ data class BrowserUiState(
     val history: List<HistoryItem> = emptyList(),
     val downloads: List<DownloadRecord> = emptyList(),
     val offlinePages: List<OfflinePageRecord> = emptyList(),
+    val lastPage: LastPageRecord? = null,
+    val pendingRestoreScroll: Pair<String, Int>? = null,
     val activeSheet: BrowserSheet = BrowserSheet.NONE,
     val findState: FindInPageState = FindInPageState(),
     val lastImportSummary: String? = null,

@@ -40,6 +40,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.browser.AppScreenMode
@@ -321,6 +324,27 @@ fun PaperSurfApp(
         onDispose {
             webViewManager.destroyAll()
         }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, webViewManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                val activeId = viewModel.uiState.value.focusedTab.id
+                val scrollY = webViewManager.getScrollY(activeId)
+                viewModel.persistCurrentSession(scrollY)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(state.pendingRestoreScroll) {
+        val pending = state.pendingRestoreScroll ?: return@LaunchedEffect
+        webViewManager.scheduleScrollRestore(pending.first, pending.second)
+        viewModel.consumePendingRestoreScroll()
     }
 
     val saveCurrentPageOffline: () -> Unit = {
@@ -685,6 +709,9 @@ fun PaperSurfApp(
                                 totalBlockedAllTime = state.settings.totalBlockedAllTime,
                                 searchEngine = state.settings.searchEngine,
                                 bookmarks = state.bookmarks,
+                                lastPage = state.lastPage,
+                                onContinueLastPage = { viewModel.continueLastPage(it) },
+                                onDismissLastPage = { viewModel.dismissLastPage() },
                                 onSearch = { viewModel.navigateToInput(it) },
                                 onOpenUrl = { viewModel.navigateToUrl(it) },
                                 onOpenShield = { viewModel.openSheet(BrowserSheet.ADBLOCK) },
@@ -1123,6 +1150,7 @@ fun PaperSurfApp(
             onToggleBookmarksBarAlwaysVisible = { viewModel.toggleBookmarksBarAlwaysVisible(it) },
             onToggleAutoHideBars = { viewModel.toggleAutoHideBars(it) },
             onToggleShowBottomBar = { viewModel.toggleShowBottomBar(it) },
+            onToggleRestoreLastSession = { viewModel.toggleRestoreLastSession(it) },
             onToggleDesktopDefault = { viewModel.toggleDesktopModeDefault(it) },
             onToggleJavaScript = { viewModel.toggleJavaScript(it) },
             onToggleAdBlock = { viewModel.toggleAdBlockGlobal(it) },

@@ -1163,6 +1163,7 @@ fun SettingsSheet(
     onToggleBookmarksBarAlwaysVisible: (Boolean) -> Unit,
     onToggleAutoHideBars: (Boolean) -> Unit,
     onToggleShowBottomBar: (Boolean) -> Unit,
+    onToggleRestoreLastSession: (Boolean) -> Unit,
     onToggleDesktopDefault: (Boolean) -> Unit,
     onToggleJavaScript: (Boolean) -> Unit,
     onToggleAdBlock: (Boolean) -> Unit,
@@ -1263,6 +1264,13 @@ fun SettingsSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(modifier = Modifier.height(6.dp))
 
+            SwitchRow(
+                title = stringResource(R.string.restore_last_session),
+                subtitle = stringResource(R.string.restore_last_session_desc),
+                checked = settings.restoreLastSession,
+                onCheckedChange = onToggleRestoreLastSession,
+                testTag = "settings_restore_session_switch",
+            )
             SwitchRow(
                 title = stringResource(R.string.auto_hide_bars),
                 subtitle = stringResource(R.string.auto_hide_bars_desc),

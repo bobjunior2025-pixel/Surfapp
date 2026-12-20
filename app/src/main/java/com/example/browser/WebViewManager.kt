@@ -263,6 +263,7 @@ class WebViewManager(
     private val webViews = mutableMapOf<String, WebView>()
     private val currentHosts = mutableMapOf<String, String>()
     private val defaultUserAgents = mutableMapOf<String, String>()
+    private val pendingScrollRestores = mutableMapOf<String, Int>()
 
     fun getOrCreate(tab: BrowserTab): WebView {
         webViews[tab.id]?.let { existing ->
@@ -333,6 +334,14 @@ class WebViewManager(
 
     fun syncChromeCollapsed(tabId: String, collapsed: Boolean) {
         (webViews[tabId] as? PaperSurfWebView)?.syncCollapsedState(collapsed)
+    }
+
+    fun getScrollY(tabId: String): Int = webViews[tabId]?.scrollY?.coerceAtLeast(0) ?: 0
+
+    fun scheduleScrollRestore(tabId: String, scrollY: Int) {
+        if (scrollY > 0) {
+            pendingScrollRestores[tabId] = scrollY
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -521,6 +530,12 @@ class WebViewManager(
                         view?.canGoForward() == true,
                     )
                     injectCosmeticFilterIfEnabled(view, safeUrl)
+                    val restoreY = pendingScrollRestores.remove(tab.id)
+                    if (restoreY != null && restoreY > 0 && view != null) {
+                        mainHandler.postDelayed({
+                            view.scrollTo(0, restoreY)
+                        }, 240L)
+                    }
                     if (!tab.isPrivate) {
                         CookieManager.getInstance().flush()
                     }
