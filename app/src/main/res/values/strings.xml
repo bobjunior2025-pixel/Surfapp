@@ -126,4 +126,22 @@
     <string name="continue_where_left_off">Continuar de onde parou</string>
     <string name="dismiss">Dispensar</string>
     <string name="session_restored">Voltou para a última página aberta.</string>
+    <string name="open_image_new_tab">Abrir imagem em nova aba</string>
+    <string name="preview_image">Pré-visualizar imagem</string>
+    <string name="copy_image">Copiar imagem</string>
+    <string name="download_image">Baixar imagem</string>
+    <string name="search_image_lens">Pesquisar imagem com o Lens</string>
+    <string name="share_image">Compartilhar imagem</string>
+    <string name="open_link_new_tab">Abrir link em nova aba</string>
+    <string name="image_copied">Imagem copiada</string>
+    <string name="image_url_copied">Endereço da imagem copiado</string>
+    <string name="image_saved">Imagem salva na galeria: %1$s</string>
+    <string name="image_save_error">Não foi possível salvar esta imagem.</string>
+    <string name="download_videos">Baixar vídeos da página</string>
+    <string name="detected_videos_title">Vídeos na tela</string>
+    <string name="scan_videos_again">Procurar novamente</string>
+    <string name="download_video">Baixar vídeo</string>
+    <string name="no_videos_found">Nenhum vídeo encontrado nesta página. Inicie a reprodução e tente novamente.</string>
+    <string name="stream_protected_notice">Este vídeo usa streaming segmentado ou proteção (blob/HLS) e não pode ser baixado diretamente como MP4.</string>
+    <string name="video_download_badge">Vídeos detectados</string>
 </resources>

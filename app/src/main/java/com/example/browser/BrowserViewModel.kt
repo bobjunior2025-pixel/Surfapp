@@ -972,6 +972,38 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // --- Vídeos detectados na página ---
+
+    fun clearDetectedVideos(tabId: String) {
+        _uiState.update { state ->
+            if (!state.detectedVideos.containsKey(tabId)) state
+            else state.copy(detectedVideos = state.detectedVideos - tabId)
+        }
+    }
+
+    fun addDetectedVideo(tabId: String, video: DetectedVideo) {
+        _uiState.update { state ->
+            val current = state.detectedVideos[tabId].orEmpty()
+            if (current.any { it.url == video.url }) return@update state
+            state.copy(
+                detectedVideos = state.detectedVideos + (tabId to (current + video).take(25))
+            )
+        }
+    }
+
+    fun mergeScannedVideos(tabId: String, scanned: List<DetectedVideo>) {
+        if (scanned.isEmpty()) return
+        _uiState.update { state ->
+            val current = state.detectedVideos[tabId].orEmpty()
+            val merged = LinkedHashMap<String, DetectedVideo>()
+            scanned.forEach { merged[it.url] = it }
+            current.forEach { existing -> merged.putIfAbsent(existing.url, existing) }
+            state.copy(
+                detectedVideos = state.detectedVideos + (tabId to merged.values.toList().take(25))
+            )
+        }
+    }
+
     fun openSheet(sheet: BrowserSheet) {
         _uiState.update { it.copy(activeSheet = sheet) }
     }

@@ -68,6 +68,7 @@ fun BrowserBottomBar(
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit,
     onSavePageOffline: () -> Unit,
+    onOpenVideos: () -> Unit,
     onOpenImportExport: () -> Unit,
     onOpenFindInPage: () -> Unit,
     onToggleDesktopMode: () -> Unit,
@@ -251,6 +252,7 @@ fun BrowserBottomBar(
                         onOpenHistory = onOpenHistory,
                         onOpenDownloads = onOpenDownloads,
                         onSavePageOffline = onSavePageOffline,
+                        onOpenVideos = onOpenVideos,
                         onOpenImportExport = onOpenImportExport,
                         onOpenFindInPage = onOpenFindInPage,
                         onToggleDesktopMode = onToggleDesktopMode,
@@ -397,6 +399,7 @@ fun PaperSurfOverflowMenu(
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit,
     onSavePageOffline: () -> Unit,
+    onOpenVideos: () -> Unit,
     onOpenImportExport: () -> Unit,
     onOpenFindInPage: () -> Unit,
     onToggleDesktopMode: () -> Unit,
@@ -444,6 +447,10 @@ fun PaperSurfOverflowMenu(
             onClick = { onDismiss(); onOpenImportExport() },
         )
         if (!isHomePage) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.download_videos)) },
+                onClick = { onDismiss(); onOpenVideos() },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.save_page_offline)) },
                 onClick = { onDismiss(); onSavePageOffline() },

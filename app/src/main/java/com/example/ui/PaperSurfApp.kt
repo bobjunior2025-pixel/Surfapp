@@ -49,7 +49,9 @@ import com.example.browser.AppScreenMode
 import com.example.browser.BrowserAction
 import com.example.browser.BrowserSheet
 import com.example.browser.BrowserViewModel
+import com.example.browser.LongPressedImage
 import com.example.browser.LongPressedLink
+import com.example.browser.MediaHelper
 import com.example.browser.SearchEngine
 import com.example.browser.UrlUtils
 import com.example.browser.WebViewCallbacks
@@ -102,7 +104,10 @@ import androidx.core.content.ContextCompat
 import com.example.browser.DownloadHelper
 import com.example.browser.OfflinePageRecord
 import com.example.ui.components.DownloadsSheet
+import com.example.ui.components.ImageOptionsSheet
+import com.example.ui.components.ImagePreviewDialog
 import com.example.ui.components.PaperSurfOverflowMenu
+import com.example.ui.components.VideoDownloaderSheet
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -136,6 +141,9 @@ fun PaperSurfApp(
     var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     var longPressedLink by remember { mutableStateOf<LongPressedLink?>(null) }
+    var longPressedImage by remember { mutableStateOf<LongPressedImage?>(null) }
+    var previewingImage by remember { mutableStateOf<LongPressedImage?>(null) }
+    var isScanningVideos by remember { mutableStateOf(false) }
     var clipboardImportCandidate by remember { mutableStateOf<String?>(null) }
     var toolbarMenuExpanded by remember { mutableStateOf(false) }
     var downloadsInitialTab by remember { mutableStateOf(0) }
@@ -144,6 +152,9 @@ fun PaperSurfApp(
     val downloadOpenErrorMsg = stringResource(R.string.download_open_error)
     val savingOfflineMsg = stringResource(R.string.saving_page_offline)
     val saveOfflineErrorMsg = stringResource(R.string.page_save_offline_error)
+    val imageCopiedMsg = stringResource(R.string.image_copied)
+    val imageUrlCopiedMsg = stringResource(R.string.image_url_copied)
+    val imageSaveErrorMsg = stringResource(R.string.image_save_error)
 
     val startFileDownload: (String, String, String, String, Long) -> Unit =
         { url, userAgent, contentDisposition, mimeType, contentLength ->
@@ -278,6 +289,15 @@ fun PaperSurfApp(
                 onLinkLongPressed = { link ->
                     longPressedLink = link
                 },
+                onImageLongPressed = { image ->
+                    longPressedImage = image
+                },
+                onVideoDetected = { tabId, video ->
+                    viewModel.addDetectedVideo(tabId, video)
+                },
+                onVideosReset = { tabId ->
+                    viewModel.clearDetectedVideos(tabId)
+                },
                 onSearchSelectionInNewTab = { query, isPrivate ->
                     viewModel.searchOnGoogleInNewTab(query, isPrivate)
                 },
@@ -345,6 +365,63 @@ fun PaperSurfApp(
         val pending = state.pendingRestoreScroll ?: return@LaunchedEffect
         webViewManager.scheduleScrollRestore(pending.first, pending.second)
         viewModel.consumePendingRestoreScroll()
+    }
+
+    val rescanCurrentTabVideos: () -> Unit = {
+        val tabId = viewModel.uiState.value.focusedTab.id
+        isScanningVideos = true
+        webViewManager.scanPageVideos(tabId) { scanned ->
+            viewModel.mergeScannedVideos(tabId, scanned)
+            isScanningVideos = false
+        }
+    }
+
+    val scanVideosAndOpenSheet: () -> Unit = {
+        viewModel.openSheet(BrowserSheet.VIDEOS)
+        rescanCurrentTabVideos()
+    }
+
+    val downloadImageAction: (LongPressedImage) -> Unit = { image ->
+        val url = image.imageUrl
+        val label = image.title.ifBlank { UrlUtils.formatAddressLabel(url).ifBlank { "imagem" } }
+        if (MediaHelper.isDataImageUrl(url)) {
+            scope.launch {
+                val savedName = withContext(Dispatchers.IO) {
+                    val decoded = MediaHelper.decodeDataImage(url) ?: return@withContext null
+                    MediaHelper.saveImageBytesToGallery(context, decoded.first, decoded.second, label)
+                }
+                if (savedName != null) {
+                    viewModel.showMessage(context.getString(R.string.image_saved, savedName))
+                } else {
+                    viewModel.showMessage(imageSaveErrorMsg)
+                }
+            }
+        } else {
+            val record = DownloadHelper.enqueueSystemDownload(
+                context = context,
+                url = url,
+                userAgent = null,
+                contentDisposition = null,
+                mimeType = "image/*",
+                contentLength = -1L,
+            )
+            if (record != null) {
+                viewModel.registerDownload(record)
+                viewModel.showMessage(context.getString(R.string.download_started, record.fileName))
+            } else {
+                scope.launch {
+                    val savedName = withContext(Dispatchers.IO) {
+                        val fetched = MediaHelper.fetchImageBytes(url) ?: return@withContext null
+                        MediaHelper.saveImageBytesToGallery(context, fetched.first, fetched.second, label)
+                    }
+                    if (savedName != null) {
+                        viewModel.showMessage(context.getString(R.string.image_saved, savedName))
+                    } else {
+                        viewModel.showMessage(imageSaveErrorMsg)
+                    }
+                }
+            }
+        }
     }
 
     val saveCurrentPageOffline: () -> Unit = {
@@ -513,6 +590,8 @@ fun PaperSurfApp(
                 customViewCallback?.onCustomViewHidden()
                 customViewCallback = null
             }
+            previewingImage != null -> previewingImage = null
+            longPressedImage != null -> longPressedImage = null
             longPressedLink != null -> longPressedLink = null
             state.isCommandSearchOpen -> viewModel.closeCommandSearch()
             state.activeSheet != BrowserSheet.NONE -> viewModel.closeSheet()
@@ -527,6 +606,8 @@ fun PaperSurfApp(
 
     BackHandler(
         enabled = customView != null ||
+            previewingImage != null ||
+            longPressedImage != null ||
             longPressedLink != null ||
             state.isCommandSearchOpen ||
             state.activeSheet != BrowserSheet.NONE ||
@@ -798,6 +879,8 @@ fun PaperSurfApp(
                                 onHome = { viewModel.goHome() },
                                 onOpenUrl = { viewModel.navigateToUrl(it) },
                                 onOpenAllBookmarks = { viewModel.openSheet(BrowserSheet.BOOKMARKS) },
+                                detectedVideoCount = state.detectedVideos[focusedTab.id]?.size ?: 0,
+                                onOpenVideos = scanVideosAndOpenSheet,
                                 trailingMenuContent = if (!state.settings.showBottomBar) {
                                     {
                                         Box {
@@ -833,6 +916,7 @@ fun PaperSurfApp(
                                                     viewModel.openSheet(BrowserSheet.DOWNLOADS)
                                                 },
                                                 onSavePageOffline = saveCurrentPageOffline,
+                                                onOpenVideos = scanVideosAndOpenSheet,
                                                 onOpenImportExport = {
                                                     viewModel.clearImportSummary()
                                                     viewModel.openSheet(BrowserSheet.IMPORT_DATA)
@@ -945,6 +1029,7 @@ fun PaperSurfApp(
                                 viewModel.openSheet(BrowserSheet.DOWNLOADS)
                             },
                             onSavePageOffline = saveCurrentPageOffline,
+                            onOpenVideos = scanVideosAndOpenSheet,
                             onOpenImportExport = {
                                 viewModel.clearImportSummary()
                                 viewModel.openSheet(BrowserSheet.IMPORT_DATA)
@@ -1017,6 +1102,81 @@ fun PaperSurfApp(
             onDownloadLink = {
                 longPressedLink = null
                 startFileDownload(link.url, "", "", "", -1L)
+            },
+        )
+    }
+
+    // Chrome-style long-press image menu with thumbnail preview & actions
+    longPressedImage?.let { image ->
+        ImageOptionsSheet(
+            image = image,
+            onDismiss = { longPressedImage = null },
+            onOpenImageInNewTab = {
+                longPressedImage = null
+                viewModel.addTab(url = image.imageUrl, isPrivate = focusedTab.isPrivate, select = true)
+            },
+            onPreviewImage = {
+                longPressedImage = null
+                previewingImage = image
+            },
+            onCopyImage = {
+                longPressedImage = null
+                scope.launch {
+                    val copied = withContext(Dispatchers.IO) {
+                        MediaHelper.copyImageToClipboard(context, image.imageUrl)
+                    }
+                    if (copied) {
+                        viewModel.showMessage(imageCopiedMsg)
+                    } else {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("Imagem", image.imageUrl))
+                        viewModel.showMessage(imageUrlCopiedMsg)
+                    }
+                }
+            },
+            onDownloadImage = {
+                longPressedImage = null
+                downloadImageAction(image)
+            },
+            onSearchWithLens = {
+                longPressedImage = null
+                val lensUrl = MediaHelper.buildGoogleLensSearchUrl(image.imageUrl)
+                viewModel.addTab(url = lensUrl, isPrivate = focusedTab.isPrivate, select = true)
+            },
+            onShareImage = {
+                longPressedImage = null
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        MediaHelper.shareImage(context, image.imageUrl, image.title)
+                    }
+                }
+            },
+            onOpenLinkInNewTab = image.linkUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let { linkUrl ->
+                {
+                    longPressedImage = null
+                    viewModel.addTab(url = linkUrl, isPrivate = focusedTab.isPrivate, select = true)
+                }
+            },
+            onDownloadLink = image.linkUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let { linkUrl ->
+                {
+                    longPressedImage = null
+                    startFileDownload(linkUrl, "", "", "", -1L)
+                }
+            },
+        )
+    }
+
+    previewingImage?.let { image ->
+        ImagePreviewDialog(
+            image = image,
+            onDismiss = { previewingImage = null },
+            onDownload = { downloadImageAction(image) },
+            onShare = {
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        MediaHelper.shareImage(context, image.imageUrl, image.title)
+                    }
+                }
             },
         )
     }
@@ -1159,6 +1319,26 @@ fun PaperSurfApp(
                 viewModel.openSheet(BrowserSheet.IMPORT_DATA)
             },
             onClearHistory = { viewModel.clearHistory(historyClearedMsg) },
+        )
+
+        BrowserSheet.VIDEOS -> VideoDownloaderSheet(
+            videos = state.detectedVideos[focusedTab.id].orEmpty(),
+            isScanning = isScanningVideos,
+            onDismiss = { viewModel.closeSheet() },
+            onRescan = rescanCurrentTabVideos,
+            onDownloadVideo = { video ->
+                viewModel.closeSheet()
+                startFileDownload(video.url, "", "", "", -1L)
+            },
+            onOpenVideoInNewTab = { video ->
+                viewModel.closeSheet()
+                viewModel.addTab(url = video.url, isPrivate = focusedTab.isPrivate, select = true)
+            },
+            onCopyVideoUrl = { video ->
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("Vídeo", video.url))
+                viewModel.showMessage(linkCopiedMsg)
+            },
         )
 
         BrowserSheet.NONE -> Unit

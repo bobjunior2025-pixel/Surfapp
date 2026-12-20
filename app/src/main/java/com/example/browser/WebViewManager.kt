@@ -33,6 +33,12 @@ data class LongPressedLink(
     val title: String,
 )
 
+data class LongPressedImage(
+    val imageUrl: String,
+    val linkUrl: String? = null,
+    val title: String = "",
+)
+
 /**
  * Custom WebView that:
  * 1) Keeps "Nova aba" / "Pesquisar no Google" right inside the native floating text-selection menu,
@@ -239,6 +245,9 @@ data class WebViewCallbacks(
     val onAdBlocked: (tabId: String, blockedHost: String) -> Unit,
     val onOpenNewTab: (url: String, isPrivate: Boolean) -> Unit,
     val onLinkLongPressed: (link: LongPressedLink) -> Unit,
+    val onImageLongPressed: (image: LongPressedImage) -> Unit,
+    val onVideoDetected: (tabId: String, video: DetectedVideo) -> Unit,
+    val onVideosReset: (tabId: String) -> Unit,
     val onSearchSelectionInNewTab: (query: String, isPrivate: Boolean) -> Unit,
     val onSearchSelectionInCurrentTab: (query: String, tabId: String) -> Unit,
     val onScrollCollapseChanged: (tabId: String, collapsed: Boolean) -> Unit,
@@ -344,6 +353,46 @@ class WebViewManager(
         }
     }
 
+    fun scanPageVideos(tabId: String, onResult: (List<DetectedVideo>) -> Unit) {
+        val wv = webViews[tabId]
+        if (wv == null) {
+            onResult(emptyList())
+            return
+        }
+        val pageTitle = wv.title.orEmpty()
+        wv.evaluateJavascript(MediaHelper.VIDEO_SCAN_JS) { raw ->
+            val parsed = mutableListOf<DetectedVideo>()
+            try {
+                val jsonText = JSONTokener(raw).nextValue() as? String
+                if (!jsonText.isNullOrBlank()) {
+                    val arr = org.json.JSONArray(jsonText)
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val url = obj.optString("url").trim()
+                        if (url.isBlank()) continue
+                        val w = obj.optInt("width", 0)
+                        val h = obj.optInt("height", 0)
+                        val isBlobOrHls = url.startsWith("blob:", ignoreCase = true) ||
+                            MediaHelper.isHlsStreamUrl(url)
+                        parsed.add(
+                            DetectedVideo(
+                                url = url,
+                                title = obj.optString("title").ifBlank { pageTitle },
+                                formatLabel = MediaHelper.detectFormatLabel(url),
+                                resolution = if (w > 0 && h > 0) "${w}x${h}" else "",
+                                durationSec = obj.optInt("duration", 0),
+                                isStreamOnly = isBlobOrHls,
+                            )
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                // Ignora erro de parse JS em páginas restritas
+            }
+            mainHandler.post { onResult(parsed) }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView(tab: BrowserTab): WebView {
         val settingsSnapshot = callbacks.settingsProvider()
@@ -399,14 +448,56 @@ class WebViewManager(
             cookieManager.setAcceptCookie(!tab.isPrivate)
             cookieManager.setAcceptThirdPartyCookies(this, !tab.isPrivate)
 
-            // Long-press any link or image-link to open in new tab, background tab, private tab, or copy
+            // Long-press images (standalone or wrapped in links) for Chrome-style menu,
+            // and plain links for open-in-new-tab / download menu.
             setOnLongClickListener { view ->
                 val wv = view as? WebView ?: return@setOnLongClickListener false
                 val hit = wv.hitTestResult
                 when (hit.type) {
-                    WebView.HitTestResult.SRC_ANCHOR_TYPE,
-                    WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
-                    -> {
+                    WebView.HitTestResult.IMAGE_TYPE -> {
+                        val imgUrl = hit.extra
+                        if (!imgUrl.isNullOrBlank()) {
+                            callbacks.onImageLongPressed(
+                                LongPressedImage(
+                                    imageUrl = imgUrl,
+                                    linkUrl = null,
+                                    title = wv.title.orEmpty(),
+                                )
+                            )
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                        val fallbackImgUrl = hit.extra
+                        val handler = Handler(Looper.getMainLooper()) { msg ->
+                            val linkUrl = msg.data.getString("url")?.takeIf { it.isNotBlank() }
+                            val imgUrl = msg.data.getString("src")?.takeIf { it.isNotBlank() }
+                                ?: fallbackImgUrl
+                            val title = msg.data.getString("title").orEmpty().ifBlank { wv.title.orEmpty() }
+                            if (!imgUrl.isNullOrBlank()) {
+                                callbacks.onImageLongPressed(
+                                    LongPressedImage(
+                                        imageUrl = imgUrl,
+                                        linkUrl = linkUrl,
+                                        title = title,
+                                    )
+                                )
+                            } else if (!linkUrl.isNullOrBlank() && linkUrl.startsWith("http", ignoreCase = true)) {
+                                callbacks.onLinkLongPressed(
+                                    LongPressedLink(
+                                        url = linkUrl,
+                                        title = title.ifBlank { UrlUtils.formatAddressLabel(linkUrl) },
+                                    )
+                                )
+                            }
+                            true
+                        }
+                        wv.requestFocusNodeHref(Message.obtain(handler))
+                        true
+                    }
+                    WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
                         val directUrl = hit.extra
                         val hrefHandler = Handler(Looper.getMainLooper()) { msg ->
                             val resolvedUrl = msg.data.getString("url")?.takeIf { it.isNotBlank() }
@@ -454,16 +545,30 @@ class WebViewManager(
                 ): WebResourceResponse? {
                     val reqUrl = request?.url?.toString() ?: return null
                     val currentSettings = callbacks.settingsProvider()
-                    if (!currentSettings.adBlockEnabled) return null
-                    if (request.isForMainFrame) return null
-
                     val pageHost = currentHosts[tab.id].orEmpty()
-                    if (AdBlocker.shouldBlock(reqUrl, pageHost, currentSettings.allowedHosts)) {
+                    if (request?.isForMainFrame != true &&
+                        currentSettings.adBlockEnabled &&
+                        AdBlocker.shouldBlock(reqUrl, pageHost, currentSettings.allowedHosts)
+                    ) {
                         val blockedHost = AdBlocker.extractBlockedHost(reqUrl)
                         mainHandler.post {
                             callbacks.onAdBlocked(tab.id, blockedHost)
                         }
                         return AdBlocker.emptyResponse()
+                    }
+                    if (MediaHelper.isDirectVideoUrl(reqUrl) || MediaHelper.isHlsStreamUrl(reqUrl)) {
+                        val isStream = MediaHelper.isHlsStreamUrl(reqUrl)
+                        mainHandler.post {
+                            callbacks.onVideoDetected(
+                                tab.id,
+                                DetectedVideo(
+                                    url = reqUrl,
+                                    title = UrlUtils.formatAddressLabel(reqUrl),
+                                    formatLabel = MediaHelper.detectFormatLabel(reqUrl),
+                                    isStreamOnly = isStream,
+                                )
+                            )
+                        }
                     }
                     return null
                 }
@@ -510,6 +615,7 @@ class WebViewManager(
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     val safeUrl = url ?: return
                     currentHosts[tab.id] = UrlUtils.extractHost(safeUrl)
+                    callbacks.onVideosReset(tab.id)
                     callbacks.onPageStarted(
                         tab.id,
                         safeUrl,

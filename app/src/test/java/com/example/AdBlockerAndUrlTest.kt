@@ -160,4 +160,39 @@ class AdBlockerAndUrlTest {
         assertEquals("https://pt.wikipedia.org/wiki/Brasil", last?.url)
         assertEquals(480, last?.scrollY)
     }
+
+    @Test
+    fun `detects direct videos hls streams lens url and data images`() {
+        val mp4 = "https://cdn.example.com/clips/aula.mp4?token=123"
+        val webm = "https://cdn.example.com/video.webm"
+        val hls = "https://stream.example.com/live/master.m3u8"
+        val page = "https://pt.wikipedia.org/wiki/Brasil"
+
+        assertTrue(com.example.browser.MediaHelper.isDirectVideoUrl(mp4))
+        assertTrue(com.example.browser.MediaHelper.isDirectVideoUrl(webm))
+        assertFalse(com.example.browser.MediaHelper.isDirectVideoUrl(hls))
+        assertTrue(com.example.browser.MediaHelper.isHlsStreamUrl(hls))
+        assertFalse(com.example.browser.MediaHelper.isDirectVideoUrl(page))
+        assertFalse(com.example.browser.MediaHelper.isHlsStreamUrl(page))
+
+        assertEquals("MP4", com.example.browser.MediaHelper.detectFormatLabel(mp4))
+        assertEquals("WEBM", com.example.browser.MediaHelper.detectFormatLabel(webm))
+        assertEquals("HLS", com.example.browser.MediaHelper.detectFormatLabel(hls))
+        assertEquals("BLOB", com.example.browser.MediaHelper.detectFormatLabel("blob:https://example.com/uuid"))
+
+        assertEquals("", com.example.browser.MediaHelper.formatDuration(0))
+        assertEquals("1:05", com.example.browser.MediaHelper.formatDuration(65))
+        assertEquals("1:01:02", com.example.browser.MediaHelper.formatDuration(3662))
+
+        assertTrue(
+            com.example.browser.MediaHelper.buildGoogleLensSearchUrl("https://example.com/img.jpg")
+                .startsWith("https://lens.google.com/uploadbyurl?url=")
+        )
+
+        val decoded = com.example.browser.MediaHelper.decodeDataImage(
+            "data:image/png;base64,iVBORw0KGgo="
+        )
+        assertEquals("image/png", decoded?.second)
+        assertTrue((decoded?.first?.size ?: 0) > 0)
+    }
 }

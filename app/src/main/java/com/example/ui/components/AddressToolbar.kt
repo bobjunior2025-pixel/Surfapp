@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +71,8 @@ fun AddressToolbar(
     onOpenUrl: (String) -> Unit,
     onOpenAllBookmarks: () -> Unit,
     modifier: Modifier = Modifier,
+    detectedVideoCount: Int = 0,
+    onOpenVideos: (() -> Unit)? = null,
     trailingMenuContent: (@Composable () -> Unit)? = null,
 ) {
     val surfaceColor = if (activeTab.isPrivate) {
@@ -183,6 +186,36 @@ fun AddressToolbar(
                                 } else {
                                     activeTab.blockedCount.toString()
                                 },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+
+                if (!activeTab.isHomePage && detectedVideoCount > 0 && onOpenVideos != null) {
+                    Box(
+                        modifier = Modifier
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenVideos)
+                            .padding(horizontal = 6.dp)
+                            .testTag("toolbar_video_download_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VideoLibrary,
+                                contentDescription = stringResource(R.string.video_download_badge),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = detectedVideoCount.toString(),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,

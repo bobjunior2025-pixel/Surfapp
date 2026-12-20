@@ -47,6 +47,7 @@ enum class BrowserSheet {
     BOOKMARKS,
     HISTORY,
     DOWNLOADS,
+    VIDEOS,
     IMPORT_DATA,
     SETTINGS,
     NEW_SESSION,
@@ -155,6 +156,15 @@ data class SavedSessionSnapshot(
     val tabs: List<BrowserTab>,
 )
 
+data class DetectedVideo(
+    val url: String,
+    val title: String = "",
+    val formatLabel: String = "MP4",
+    val resolution: String = "",
+    val durationSec: Int = 0,
+    val isStreamOnly: Boolean = false,
+)
+
 data class QuickShortcut(
     val label: String,
     val url: String,
@@ -210,6 +220,7 @@ data class BrowserUiState(
     val history: List<HistoryItem> = emptyList(),
     val downloads: List<DownloadRecord> = emptyList(),
     val offlinePages: List<OfflinePageRecord> = emptyList(),
+    val detectedVideos: Map<String, List<DetectedVideo>> = emptyMap(),
     val lastPage: LastPageRecord? = null,
     val pendingRestoreScroll: Pair<String, Int>? = null,
     val activeSheet: BrowserSheet = BrowserSheet.NONE,
