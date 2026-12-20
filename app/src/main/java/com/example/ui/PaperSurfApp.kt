@@ -92,8 +92,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
+import com.example.browser.DownloadHelper
+import com.example.browser.OfflinePageRecord
+import com.example.ui.components.DownloadsSheet
 import com.example.ui.components.PaperSurfOverflowMenu
+import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -126,6 +135,30 @@ fun PaperSurfApp(
     var longPressedLink by remember { mutableStateOf<LongPressedLink?>(null) }
     var clipboardImportCandidate by remember { mutableStateOf<String?>(null) }
     var toolbarMenuExpanded by remember { mutableStateOf(false) }
+    var downloadsInitialTab by remember { mutableStateOf(0) }
+
+    val downloadFailedMsg = stringResource(R.string.download_failed)
+    val downloadOpenErrorMsg = stringResource(R.string.download_open_error)
+    val savingOfflineMsg = stringResource(R.string.saving_page_offline)
+    val saveOfflineErrorMsg = stringResource(R.string.page_save_offline_error)
+
+    val startFileDownload: (String, String, String, String, Long) -> Unit =
+        { url, userAgent, contentDisposition, mimeType, contentLength ->
+            val record = DownloadHelper.enqueueSystemDownload(
+                context = context,
+                url = url,
+                userAgent = userAgent.ifBlank { null },
+                contentDisposition = contentDisposition.ifBlank { null },
+                mimeType = mimeType.ifBlank { null },
+                contentLength = contentLength,
+            )
+            if (record != null) {
+                viewModel.registerDownload(record)
+                viewModel.showMessage(context.getString(R.string.download_started, record.fileName))
+            } else {
+                viewModel.showMessage(downloadFailedMsg)
+            }
+        }
 
     fun importFromUri(uri: Uri) {
         scope.launch {
@@ -254,8 +287,8 @@ fun PaperSurfApp(
                         viewModel.setChromeCollapsed(collapsed)
                     }
                 },
-                onDownloadRequested = { fileName, _ ->
-                    viewModel.showMessage(context.getString(R.string.download_started, fileName))
+                onDownloadRequested = { url, userAgent, contentDisposition, mimeType, contentLength ->
+                    startFileDownload(url, userAgent, contentDisposition, mimeType, contentLength)
                 },
                 onFindResult = { activeOrdinal, count ->
                     viewModel.onFindResultsUpdated(activeOrdinal, count)
@@ -287,6 +320,79 @@ fun PaperSurfApp(
     DisposableEffect(webViewManager) {
         onDispose {
             webViewManager.destroyAll()
+        }
+    }
+
+    val saveCurrentPageOffline: () -> Unit = {
+        val tab = viewModel.uiState.value.focusedTab
+        if (tab.url.startsWith("http", ignoreCase = true)) {
+            val targetTitle = tab.title.ifBlank { UrlUtils.formatAddressLabel(tab.url) }
+            val targetFile = DownloadHelper.buildOfflineArchiveFile(context, targetTitle)
+            viewModel.showMessage(savingOfflineMsg)
+            webViewManager.savePageForOffline(tab.id, targetFile) { savedPath ->
+                if (!savedPath.isNullOrBlank()) {
+                    val savedFile = File(savedPath)
+                    viewModel.registerOfflinePage(
+                        OfflinePageRecord(
+                            title = targetTitle,
+                            url = tab.url,
+                            filePath = savedPath,
+                            sizeBytes = if (savedFile.exists()) savedFile.length() else 0L,
+                        )
+                    )
+                    viewModel.showMessage(context.getString(R.string.page_saved_offline, targetTitle))
+                } else {
+                    viewModel.showMessage(saveOfflineErrorMsg)
+                }
+            }
+        } else {
+            viewModel.showMessage(saveOfflineErrorMsg)
+        }
+    }
+
+    // Receive DownloadManager completion notifications immediately
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                if (intent?.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
+                val completedId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+                val currentList = viewModel.uiState.value.downloads
+                val updated = DownloadHelper.queryUpdatedRecords(context, currentList)
+                viewModel.updateDownloads(updated)
+                val doneRecord = updated.firstOrNull { it.systemDownloadId == completedId }
+                if (doneRecord != null && doneRecord.status == com.example.browser.DownloadStatus.SUCCESS) {
+                    viewModel.showMessage(
+                        context.getString(R.string.download_completed, doneRecord.fileName)
+                    )
+                }
+            }
+        }
+        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        onDispose {
+            try {
+                context.unregisterReceiver(receiver)
+            } catch (_: Exception) {
+                // Ignora se já foi desregistrado
+            }
+        }
+    }
+
+    // Poll active downloads smoothly while any download is running or sheet is visible
+    val hasActiveDownloads = state.downloads.any { it.status.isActive }
+    LaunchedEffect(hasActiveDownloads, state.activeSheet == BrowserSheet.DOWNLOADS) {
+        while (hasActiveDownloads || state.activeSheet == BrowserSheet.DOWNLOADS) {
+            val updated = withContext(Dispatchers.IO) {
+                DownloadHelper.queryUpdatedRecords(context, viewModel.uiState.value.downloads)
+            }
+            viewModel.updateDownloads(updated)
+            if (updated.none { it.status.isActive }) break
+            delay(1200L)
         }
     }
 
@@ -695,6 +801,11 @@ fun PaperSurfApp(
                                                 onToggleSplitScreen = { viewModel.toggleSplitScreen() },
                                                 onOpenBookmarks = { viewModel.openSheet(BrowserSheet.BOOKMARKS) },
                                                 onOpenHistory = { viewModel.openSheet(BrowserSheet.HISTORY) },
+                                                onOpenDownloads = {
+                                                    downloadsInitialTab = 0
+                                                    viewModel.openSheet(BrowserSheet.DOWNLOADS)
+                                                },
+                                                onSavePageOffline = saveCurrentPageOffline,
                                                 onOpenImportExport = {
                                                     viewModel.clearImportSummary()
                                                     viewModel.openSheet(BrowserSheet.IMPORT_DATA)
@@ -802,6 +913,11 @@ fun PaperSurfApp(
                             onNewPrivateTab = { viewModel.addTab(isPrivate = true) },
                             onOpenBookmarks = { viewModel.openSheet(BrowserSheet.BOOKMARKS) },
                             onOpenHistory = { viewModel.openSheet(BrowserSheet.HISTORY) },
+                            onOpenDownloads = {
+                                downloadsInitialTab = 0
+                                viewModel.openSheet(BrowserSheet.DOWNLOADS)
+                            },
+                            onSavePageOffline = saveCurrentPageOffline,
                             onOpenImportExport = {
                                 viewModel.clearImportSummary()
                                 viewModel.openSheet(BrowserSheet.IMPORT_DATA)
@@ -871,6 +987,10 @@ fun PaperSurfApp(
                 }
                 context.startActivity(Intent.createChooser(sendIntent, null))
             },
+            onDownloadLink = {
+                longPressedLink = null
+                startFileDownload(link.url, "", "", "", -1L)
+            },
         )
     }
 
@@ -915,6 +1035,39 @@ fun PaperSurfApp(
             onDismiss = { viewModel.closeSheet() },
             onOpenUrl = { viewModel.navigateToUrl(it) },
             onClearHistory = { viewModel.clearHistory(historyClearedMsg) },
+        )
+
+        BrowserSheet.DOWNLOADS -> DownloadsSheet(
+            downloads = state.downloads,
+            offlinePages = state.offlinePages,
+            canSaveCurrentPage = focusedTab.url.startsWith("http", ignoreCase = true),
+            initialTab = downloadsInitialTab,
+            onDismiss = { viewModel.closeSheet() },
+            onSaveCurrentPageOffline = {
+                viewModel.closeSheet()
+                saveCurrentPageOffline()
+            },
+            onOpenDownload = { record ->
+                if (!DownloadHelper.openDownloadedFile(context, record)) {
+                    viewModel.showMessage(downloadOpenErrorMsg)
+                }
+            },
+            onRemoveDownload = { record ->
+                val sysId = viewModel.removeDownload(record.id)
+                if (sysId != null) DownloadHelper.removeSystemDownload(context, sysId)
+            },
+            onClearCompletedDownloads = { viewModel.clearCompletedDownloads() },
+            onOpenOfflinePage = { page -> viewModel.openOfflinePage(page, inNewTab = true) },
+            onRemoveOfflinePage = { page ->
+                val path = viewModel.removeOfflinePage(page.id)
+                if (!path.isNullOrBlank()) {
+                    try {
+                        File(path).delete()
+                    } catch (_: Exception) {
+                        // Ignora se já removido
+                    }
+                }
+            },
         )
 
         BrowserSheet.IMPORT_DATA -> ImportExportSheet(

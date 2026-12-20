@@ -38,11 +38,17 @@ object UrlUtils {
 
     fun formatAddressLabel(url: String): String {
         if (url.isBlank()) return ""
+        if (isOfflineArchive(url)) return "Página off-line"
         val host = extractHost(url)
         return host.ifEmpty { url }
     }
 
     fun isSecure(url: String): Boolean = url.startsWith("https://", ignoreCase = true)
+
+    fun isOfflineArchive(url: String): Boolean =
+        url.startsWith("file://", ignoreCase = true) &&
+            url.contains("/offline_pages/") &&
+            (url.endsWith(".mht", ignoreCase = true) || url.endsWith(".mhtml", ignoreCase = true))
 
     fun isExternalScheme(url: String): Boolean {
         val lower = url.lowercase()

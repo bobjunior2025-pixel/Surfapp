@@ -103,4 +103,23 @@ class AdBlockerAndUrlTest {
         assertEquals("https://pt.wikipedia.org", imported.bookmarks[0].url)
         assertEquals("GitHub", imported.bookmarks[1].title)
     }
+
+    @Test
+    fun `sanitizes download filenames formats bytes and identifies offline archives`() {
+        assertEquals(
+            "relatorio_final_2026.pdf",
+            com.example.browser.DownloadHelper.sanitizeFileName("relatorio/final:2026.pdf"),
+        )
+        assertEquals("0 B", com.example.browser.DownloadHelper.formatBytes(0L))
+        assertEquals("512 B", com.example.browser.DownloadHelper.formatBytes(512L))
+        assertEquals("2 KB", com.example.browser.DownloadHelper.formatBytes(2048L))
+        assertTrue(
+            UrlUtils.isOfflineArchive("file:///data/user/0/com.example/files/offline_pages/artigo_1.mht")
+        )
+        assertEquals(
+            "Página off-line",
+            UrlUtils.formatAddressLabel("file:///data/user/0/com.example/files/offline_pages/artigo_1.mht"),
+        )
+        assertFalse(UrlUtils.isOfflineArchive("https://pt.wikipedia.org/wiki/Brasil"))
+    }
 }

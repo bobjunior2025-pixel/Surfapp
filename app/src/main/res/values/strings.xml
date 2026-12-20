@@ -99,4 +99,26 @@
     <string name="show_bottom_bar">Mostrar barra inferior</string>
     <string name="show_bottom_bar_desc">Desativado: navegação pelo menu e gestos do sistema.</string>
     <string name="show_bars_hint">Mostrar barras</string>
+    <string name="downloads">Downloads</string>
+    <string name="downloads_and_offline">Downloads e off-line</string>
+    <string name="offline_pages">Páginas off-line</string>
+    <string name="save_page_offline">Salvar página off-line</string>
+    <string name="saving_page_offline">Salvando página para leitura off-line…</string>
+    <string name="page_saved_offline">Página salva off-line: %1$s</string>
+    <string name="page_save_offline_error">Não foi possível salvar esta página off-line.</string>
+    <string name="offline_page_label">Página off-line</string>
+    <string name="download_link">Baixar link</string>
+    <string name="download_failed">Falha ao iniciar o download.</string>
+    <string name="download_completed">Download concluído: %1$s</string>
+    <string name="download_open_error">Nenhum aplicativo encontrado para abrir este arquivo.</string>
+    <string name="no_downloads">Nenhum arquivo baixado ainda.</string>
+    <string name="no_offline_pages">Nenhuma página salva para leitura off-line ainda.</string>
+    <string name="clear_completed">Limpar concluídos</string>
+    <string name="delete">Excluir</string>
+    <string name="open_file">Abrir</string>
+    <string name="status_pending">Aguardando…</string>
+    <string name="status_downloading">Baixando…</string>
+    <string name="status_paused">Pausado</string>
+    <string name="status_completed">Concluído</string>
+    <string name="status_failed">Falhou</string>
 </resources>

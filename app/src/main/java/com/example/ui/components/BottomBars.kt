@@ -66,6 +66,8 @@ fun BrowserBottomBar(
     onNewPrivateTab: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onSavePageOffline: () -> Unit,
     onOpenImportExport: () -> Unit,
     onOpenFindInPage: () -> Unit,
     onToggleDesktopMode: () -> Unit,
@@ -247,6 +249,8 @@ fun BrowserBottomBar(
                         onToggleSplitScreen = onToggleSplitScreen,
                         onOpenBookmarks = onOpenBookmarks,
                         onOpenHistory = onOpenHistory,
+                        onOpenDownloads = onOpenDownloads,
+                        onSavePageOffline = onSavePageOffline,
                         onOpenImportExport = onOpenImportExport,
                         onOpenFindInPage = onOpenFindInPage,
                         onToggleDesktopMode = onToggleDesktopMode,
@@ -391,6 +395,8 @@ fun PaperSurfOverflowMenu(
     onToggleSplitScreen: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onSavePageOffline: () -> Unit,
     onOpenImportExport: () -> Unit,
     onOpenFindInPage: () -> Unit,
     onToggleDesktopMode: () -> Unit,
@@ -430,10 +436,18 @@ fun PaperSurfOverflowMenu(
             onClick = { onDismiss(); onOpenHistory() },
         )
         DropdownMenuItem(
+            text = { Text(stringResource(R.string.downloads_and_offline)) },
+            onClick = { onDismiss(); onOpenDownloads() },
+        )
+        DropdownMenuItem(
             text = { Text(stringResource(R.string.import_export_data)) },
             onClick = { onDismiss(); onOpenImportExport() },
         )
         if (!isHomePage) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.save_page_offline)) },
+                onClick = { onDismiss(); onSavePageOffline() },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.find_in_page)) },
                 onClick = { onDismiss(); onOpenFindInPage() },

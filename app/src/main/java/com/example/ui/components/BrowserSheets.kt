@@ -652,6 +652,7 @@ fun LinkOptionsSheet(
     onOpenInPrivateTab: () -> Unit,
     onCopyLink: () -> Unit,
     onShareLink: () -> Unit,
+    onDownloadLink: () -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -698,6 +699,12 @@ fun LinkOptionsSheet(
                 label = "Abrir em aba privada",
                 onClick = onOpenInPrivateTab,
                 testTag = "link_open_private_tab",
+            )
+            LinkOptionRow(
+                icon = Icons.Rounded.Download,
+                label = stringResource(R.string.download_link),
+                onClick = onDownloadLink,
+                testTag = "link_download_file",
             )
             LinkOptionRow(
                 icon = Icons.Rounded.ContentCopy,

@@ -242,7 +242,13 @@ data class WebViewCallbacks(
     val onSearchSelectionInNewTab: (query: String, isPrivate: Boolean) -> Unit,
     val onSearchSelectionInCurrentTab: (query: String, tabId: String) -> Unit,
     val onScrollCollapseChanged: (tabId: String, collapsed: Boolean) -> Unit,
-    val onDownloadRequested: (fileName: String, url: String) -> Unit,
+    val onDownloadRequested: (
+        url: String,
+        userAgent: String,
+        contentDisposition: String,
+        mimeType: String,
+        contentLength: Long,
+    ) -> Unit,
     val onFindResult: (activeOrdinal: Int, matchCount: Int) -> Unit,
     val onShowCustomView: (view: View, callback: WebChromeClient.CustomViewCallback) -> Unit,
     val onHideCustomView: () -> Unit,
@@ -306,6 +312,25 @@ class WebViewManager(
         wv.settings.javaScriptEnabled = enabled
     }
 
+    fun savePageForOffline(
+        tabId: String,
+        targetFile: java.io.File,
+        onResult: (savedPath: String?) -> Unit,
+    ) {
+        val wv = webViews[tabId]
+        if (wv == null) {
+            onResult(null)
+            return
+        }
+        try {
+            wv.saveWebArchive(targetFile.absolutePath, false) { savedPath ->
+                mainHandler.post { onResult(savedPath) }
+            }
+        } catch (_: Exception) {
+            onResult(null)
+        }
+    }
+
     fun syncChromeCollapsed(tabId: String, collapsed: Boolean) {
         (webViews[tabId] as? PaperSurfWebView)?.syncCollapsedState(collapsed)
     }
@@ -347,6 +372,9 @@ class WebViewManager(
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 setSupportMultipleWindows(true)
                 javaScriptCanOpenWindowsAutomatically = false
+                allowFileAccess = true
+                allowFileAccessFromFileURLs = false
+                allowUniversalAccessFromFileURLs = false
                 cacheMode = if (tab.isPrivate) {
                     WebSettings.LOAD_NO_CACHE
                 } else {
@@ -398,16 +426,14 @@ class WebViewManager(
             }
 
             setDownloadListener(
-                DownloadListener { url, _, contentDisposition, mimeType, _ ->
-                    val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
-                    callbacks.onDownloadRequested(fileName, url)
-                    try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
-                    } catch (_: Exception) {
-                        // Tratado com aviso na barra inferior
-                    }
+                DownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
+                    callbacks.onDownloadRequested(
+                        url,
+                        userAgent.orEmpty(),
+                        contentDisposition.orEmpty(),
+                        mimeType.orEmpty(),
+                        contentLength,
+                    )
                 }
             )
 
@@ -439,6 +465,10 @@ class WebViewManager(
                 ): Boolean {
                     val uri = request?.url ?: return false
                     val url = uri.toString()
+
+                    if (url.startsWith("file://", ignoreCase = true)) {
+                        return !DownloadHelper.isInsideOfflineDir(context, url)
+                    }
 
                     if (UrlUtils.isExternalScheme(url)) {
                         try {

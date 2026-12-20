@@ -160,6 +160,103 @@ class BrowserStorage(context: Context) {
         prefs.edit().putString(KEY_HISTORY, array.toString()).apply()
     }
 
+    fun loadDownloads(): List<DownloadRecord> {
+        val raw = prefs.getString(KEY_DOWNLOADS, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optString("id")
+                    val fileName = obj.optString("fileName")
+                    val url = obj.optString("url")
+                    if (id.isNotBlank() && fileName.isNotBlank()) {
+                        add(
+                            DownloadRecord(
+                                id = id,
+                                systemDownloadId = obj.optLong("systemDownloadId", -1L),
+                                fileName = fileName,
+                                url = url,
+                                mimeType = obj.optString("mimeType"),
+                                bytesDownloaded = obj.optLong("bytesDownloaded", 0L),
+                                totalBytes = obj.optLong("totalBytes", -1L),
+                                status = DownloadStatus.fromId(obj.optString("status")),
+                                localUri = obj.optString("localUri"),
+                                createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveDownloads(items: List<DownloadRecord>) {
+        val array = JSONArray()
+        items.take(MAX_DOWNLOAD_ITEMS).forEach { item ->
+            array.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("systemDownloadId", item.systemDownloadId)
+                    .put("fileName", item.fileName)
+                    .put("url", item.url)
+                    .put("mimeType", item.mimeType)
+                    .put("bytesDownloaded", item.bytesDownloaded)
+                    .put("totalBytes", item.totalBytes)
+                    .put("status", item.status.id)
+                    .put("localUri", item.localUri)
+                    .put("createdAt", item.createdAt)
+            )
+        }
+        prefs.edit().putString(KEY_DOWNLOADS, array.toString()).apply()
+    }
+
+    fun loadOfflinePages(): List<OfflinePageRecord> {
+        val raw = prefs.getString(KEY_OFFLINE_PAGES, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optString("id")
+                    val filePath = obj.optString("filePath")
+                    if (id.isNotBlank() && filePath.isNotBlank()) {
+                        add(
+                            OfflinePageRecord(
+                                id = id,
+                                title = obj.optString("title").ifBlank { "Página off-line" },
+                                url = obj.optString("url"),
+                                filePath = filePath,
+                                sizeBytes = obj.optLong("sizeBytes", 0L),
+                                savedAt = obj.optLong("savedAt", System.currentTimeMillis()),
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveOfflinePages(items: List<OfflinePageRecord>) {
+        val array = JSONArray()
+        items.take(MAX_OFFLINE_ITEMS).forEach { item ->
+            array.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("title", item.title)
+                    .put("url", item.url)
+                    .put("filePath", item.filePath)
+                    .put("sizeBytes", item.sizeBytes)
+                    .put("savedAt", item.savedAt)
+            )
+        }
+        prefs.edit().putString(KEY_OFFLINE_PAGES, array.toString()).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "papersurf_prefs"
         private const val KEY_ADBLOCK_ENABLED = "adblock_enabled"
@@ -178,6 +275,10 @@ class BrowserStorage(context: Context) {
         private const val KEY_SESSIONS = "sessions"
         private const val KEY_BOOKMARKS = "bookmarks"
         private const val KEY_HISTORY = "history"
+        private const val KEY_DOWNLOADS = "downloads"
+        private const val KEY_OFFLINE_PAGES = "offline_pages"
         private const val MAX_HISTORY_ITEMS = 200
+        private const val MAX_DOWNLOAD_ITEMS = 100
+        private const val MAX_OFFLINE_ITEMS = 100
     }
 }

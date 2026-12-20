@@ -46,6 +46,7 @@ enum class BrowserSheet {
     TABS,
     BOOKMARKS,
     HISTORY,
+    DOWNLOADS,
     IMPORT_DATA,
     SETTINGS,
     NEW_SESSION,
@@ -104,6 +105,43 @@ data class HistoryItem(
     val visitedAt: Long = System.currentTimeMillis(),
 )
 
+enum class DownloadStatus(val id: String) {
+    PENDING("pending"),
+    RUNNING("running"),
+    PAUSED("paused"),
+    SUCCESS("success"),
+    FAILED("failed");
+
+    val isActive: Boolean get() = this == PENDING || this == RUNNING || this == PAUSED
+
+    companion object {
+        fun fromId(id: String?): DownloadStatus =
+            entries.firstOrNull { it.id == id } ?: PENDING
+    }
+}
+
+data class DownloadRecord(
+    val id: String = UUID.randomUUID().toString(),
+    val systemDownloadId: Long = -1L,
+    val fileName: String,
+    val url: String,
+    val mimeType: String = "",
+    val bytesDownloaded: Long = 0L,
+    val totalBytes: Long = -1L,
+    val status: DownloadStatus = DownloadStatus.PENDING,
+    val localUri: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+data class OfflinePageRecord(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val url: String,
+    val filePath: String,
+    val sizeBytes: Long = 0L,
+    val savedAt: Long = System.currentTimeMillis(),
+)
+
 data class QuickShortcut(
     val label: String,
     val url: String,
@@ -156,6 +194,8 @@ data class BrowserUiState(
     val settings: BrowserSettings = BrowserSettings(),
     val bookmarks: List<BookmarkItem> = emptyList(),
     val history: List<HistoryItem> = emptyList(),
+    val downloads: List<DownloadRecord> = emptyList(),
+    val offlinePages: List<OfflinePageRecord> = emptyList(),
     val activeSheet: BrowserSheet = BrowserSheet.NONE,
     val findState: FindInPageState = FindInPageState(),
     val lastImportSummary: String? = null,

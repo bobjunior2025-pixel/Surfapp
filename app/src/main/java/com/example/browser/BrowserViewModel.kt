@@ -32,6 +32,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             settings = initialSettings,
             bookmarks = storage.loadBookmarks(),
             history = storage.loadHistory(),
+            downloads = storage.loadDownloads(),
+            offlinePages = storage.loadOfflinePages(),
         )
     )
     val uiState: StateFlow<BrowserUiState> = _uiState.asStateFlow()
@@ -858,6 +860,77 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 statusMessage = message,
                 statusMessageId = state.statusMessageId + 1L,
             )
+        }
+    }
+
+    // --- Downloads e páginas off-line ---
+
+    fun registerDownload(record: DownloadRecord) {
+        var saved: List<DownloadRecord> = emptyList()
+        _uiState.update { state ->
+            saved = (listOf(record) + state.downloads).take(100)
+            state.copy(downloads = saved)
+        }
+        storage.saveDownloads(saved)
+    }
+
+    fun updateDownloads(updated: List<DownloadRecord>) {
+        if (updated == _uiState.value.downloads) return
+        _uiState.update { it.copy(downloads = updated) }
+        storage.saveDownloads(updated)
+    }
+
+    fun removeDownload(recordId: String): Long? {
+        var systemIdToRemove: Long? = null
+        var saved: List<DownloadRecord> = emptyList()
+        _uiState.update { state ->
+            val target = state.downloads.firstOrNull { it.id == recordId }
+            systemIdToRemove = target?.systemDownloadId?.takeIf { it >= 0L }
+            saved = state.downloads.filterNot { it.id == recordId }
+            state.copy(downloads = saved)
+        }
+        storage.saveDownloads(saved)
+        return systemIdToRemove
+    }
+
+    fun clearCompletedDownloads() {
+        var saved: List<DownloadRecord> = emptyList()
+        _uiState.update { state ->
+            saved = state.downloads.filter { it.status.isActive }
+            state.copy(downloads = saved)
+        }
+        storage.saveDownloads(saved)
+    }
+
+    fun registerOfflinePage(record: OfflinePageRecord) {
+        var saved: List<OfflinePageRecord> = emptyList()
+        _uiState.update { state ->
+            val deduped = state.offlinePages.filterNot { it.url == record.url && record.url.isNotBlank() }
+            saved = (listOf(record) + deduped).take(100)
+            state.copy(offlinePages = saved)
+        }
+        storage.saveOfflinePages(saved)
+    }
+
+    fun removeOfflinePage(recordId: String): String? {
+        var pathToDelete: String? = null
+        var saved: List<OfflinePageRecord> = emptyList()
+        _uiState.update { state ->
+            val target = state.offlinePages.firstOrNull { it.id == recordId }
+            pathToDelete = target?.filePath
+            saved = state.offlinePages.filterNot { it.id == recordId }
+            state.copy(offlinePages = saved)
+        }
+        storage.saveOfflinePages(saved)
+        return pathToDelete
+    }
+
+    fun openOfflinePage(record: OfflinePageRecord, inNewTab: Boolean = true) {
+        val archiveUrl = "file://${record.filePath}"
+        if (inNewTab) {
+            addTab(url = archiveUrl, select = true)
+        } else {
+            navigateToUrl(archiveUrl)
         }
     }
 

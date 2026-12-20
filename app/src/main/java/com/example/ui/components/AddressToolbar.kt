@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -115,13 +116,16 @@ fun AddressToolbar(
             ) {
                 val leadingIcon = when {
                     activeTab.isHomePage -> Icons.Rounded.Search
+                    UrlUtils.isOfflineArchive(activeTab.url) -> Icons.Rounded.OfflinePin
                     UrlUtils.isSecure(activeTab.url) -> Icons.Rounded.Lock
                     else -> Icons.Rounded.Public
                 }
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
-                    tint = if (!activeTab.isHomePage && UrlUtils.isSecure(activeTab.url)) {
+                    tint = if (!activeTab.isHomePage &&
+                        (UrlUtils.isSecure(activeTab.url) || UrlUtils.isOfflineArchive(activeTab.url))
+                    ) {
                         accentColor
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
